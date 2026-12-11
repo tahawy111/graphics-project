@@ -2037,24 +2037,43 @@
     if (e.target === shortcutsModal) setShortcutsModal(false);
   });
 
-  // Keyboard Shortcuts
-  const MOVE_CODES = new Set([
-    "ArrowUp",
-    "ArrowDown",
-    "ArrowLeft",
-    "ArrowRight",
-    "KeyW",
-    "KeyA",
-    "KeyS",
-    "KeyD",
-  ]);
+  // Blur clicked UI buttons so Space/Enter never re-triggers a focused button
+  uiOverlay.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (btn) btn.blur();
+  });
+
+  // Keyboard Shortcuts (canonical directional mapping for both e.code and e.key)
+  const MOVE_KEY_MAP = {
+    ArrowUp: "up",
+    ArrowDown: "down",
+    ArrowLeft: "left",
+    ArrowRight: "right",
+    KeyW: "up",
+    KeyS: "down",
+    KeyA: "left",
+    KeyD: "right",
+    w: "up",
+    s: "down",
+    a: "left",
+    d: "right",
+    "ص": "up",
+    "س": "down",
+    "ش": "left",
+    "ي": "right",
+  };
+
+  function resolveMoveDir(e) {
+    return MOVE_KEY_MAP[e.code] || MOVE_KEY_MAP[(e.key || "").toLowerCase()] || null;
+  }
 
   window.addEventListener("keydown", (e) => {
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
 
-    if (MOVE_CODES.has(e.code)) {
+    const moveDir = resolveMoveDir(e);
+    if (moveDir) {
       e.preventDefault();
-      activeKeys.add(e.code);
+      activeKeys.add(moveDir);
       if (robotState.walking) {
         robotState.walking = false;
         syncWalkUI(true);
@@ -2062,10 +2081,10 @@
       return;
     }
 
-    const k = e.key.toLowerCase();
+    const k = (e.key || "").toLowerCase();
     if (k === "h" || e.code === "KeyH") {
       toggleUI();
-    } else if (e.code === "Space") {
+    } else if (e.code === "Space" || e.key === " ") {
       e.preventDefault();
       toggleWalk();
     } else if (k === "r" || e.code === "KeyR") {
@@ -2079,13 +2098,17 @@
       setShortcutsModal(false);
     } else {
       activeKeys.add(e.code);
-      activeKeys.add(e.key);
+      activeKeys.add(k);
     }
   });
 
   window.addEventListener("keyup", (e) => {
+    const moveDir = resolveMoveDir(e);
+    if (moveDir) {
+      activeKeys.delete(moveDir);
+    }
     activeKeys.delete(e.code);
-    activeKeys.delete(e.key);
+    activeKeys.delete((e.key || "").toLowerCase());
   });
 
   window.addEventListener("blur", () => {
@@ -2110,14 +2133,14 @@
     for (const action of activeHolds) {
       applyAction(action, dt);
     }
-    if (activeKeys.has("KeyQ") || activeKeys.has("q") || activeKeys.has("Q")) applyAction("head-left", dt);
-    if (activeKeys.has("KeyE") || activeKeys.has("e") || activeKeys.has("E")) applyAction("head-right", dt);
+    if (activeKeys.has("KeyQ") || activeKeys.has("q")) applyAction("head-left", dt);
+    if (activeKeys.has("KeyE") || activeKeys.has("e")) applyAction("head-right", dt);
 
     // 2. Manual 4-way / 360-degree locomotion from WASD / Arrow Keys + Continuous D-Pad Swipe
-    const moveUp = activeKeys.has("ArrowUp") || activeKeys.has("KeyW");
-    const moveDown = activeKeys.has("ArrowDown") || activeKeys.has("KeyS");
-    const moveLeft = activeKeys.has("ArrowLeft") || activeKeys.has("KeyA");
-    const moveRight = activeKeys.has("ArrowRight") || activeKeys.has("KeyD");
+    const moveUp = activeKeys.has("up");
+    const moveDown = activeKeys.has("down");
+    const moveLeft = activeKeys.has("left");
+    const moveRight = activeKeys.has("right");
 
     const keyRight = (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
     const keyForward = (moveUp ? 1 : 0) - (moveDown ? 1 : 0);
