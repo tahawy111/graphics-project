@@ -124,28 +124,28 @@
     <!-- Floating Cross D-Pad (Desktop & Mobile Landscape Bottom-Left) -->
     <div class="dpad-floating ui-hideable" aria-label="Robot Directional Pad">
       <div class="dpad">
-        <button type="button" class="dpad-btn dpad-up" data-move="up" title="Move Forward (↑)" aria-label="Move Forward">
+        <button type="button" class="dpad-btn dpad-up" data-move="up" title="Move Forward (W / ↑)" aria-label="Move Forward">
           <svg viewBox="0 0 24 14" aria-hidden="true">
             <polygon points="12,1 2,13 12,13" fill="#ffffff"></polygon>
             <polygon points="12,1 12,13 22,13" fill="#cbd5e1"></polygon>
           </svg>
         </button>
-        <button type="button" class="dpad-btn dpad-left" data-move="left" title="Move Left (←)" aria-label="Move Left">
+        <button type="button" class="dpad-btn dpad-left" data-move="left" title="Move Left (A / ←)" aria-label="Move Left">
           <svg viewBox="0 0 14 24" aria-hidden="true">
             <polygon points="1,12 13,2 13,12" fill="#ffffff"></polygon>
             <polygon points="1,12 13,12 13,22" fill="#cbd5e1"></polygon>
           </svg>
         </button>
-        <button type="button" class="dpad-center" data-dpad-center="walk" title="Toggle Auto-Walk (W / Space)" aria-label="Toggle Auto-Walk">
+        <button type="button" class="dpad-center" data-dpad-center="walk" title="Toggle Auto-Walk (Space)" aria-label="Toggle Auto-Walk">
           <span class="dpad-center-dot"></span>
         </button>
-        <button type="button" class="dpad-btn dpad-right" data-move="right" title="Move Right (→)" aria-label="Move Right">
+        <button type="button" class="dpad-btn dpad-right" data-move="right" title="Move Right (D / →)" aria-label="Move Right">
           <svg viewBox="0 0 14 24" aria-hidden="true">
             <polygon points="13,12 1,2 1,12" fill="#ffffff"></polygon>
             <polygon points="13,12 1,12 1,22" fill="#cbd5e1"></polygon>
           </svg>
         </button>
-        <button type="button" class="dpad-btn dpad-down" data-move="down" title="Move Backward (↓)" aria-label="Move Backward">
+        <button type="button" class="dpad-btn dpad-down" data-move="down" title="Move Backward (S / ↓)" aria-label="Move Backward">
           <svg viewBox="0 0 24 14" aria-hidden="true">
             <polygon points="12,13 2,1 12,1" fill="#ffffff"></polygon>
             <polygon points="12,13 12,1 22,1" fill="#cbd5e1"></polygon>
@@ -262,7 +262,7 @@
 
         <!-- Walk / Stop + Reset -->
         <div class="ctrl-actions">
-          <button type="button" class="action-pill walk-btn" id="btn-walk-toggle" title="Toggle Walking (W / Space)">
+          <button type="button" class="action-pill walk-btn" id="btn-walk-toggle" title="Toggle Auto-Walk (Space)">
             <span class="walk-btn-icon" aria-hidden="true">▶</span>
             <span id="btn-walk-text">Walk</span>
           </button>
@@ -289,9 +289,9 @@
           <div class="shortcut-item"><kbd>Drag / 1-Finger</kbd><span>Orbit 3D camera</span></div>
           <div class="shortcut-item"><kbd>Scroll / Pinch</kbd><span>Zoom in &amp; out</span></div>
           <div class="shortcut-item"><kbd>Click Part</kbd><span>Select &amp; highlight part</span></div>
-          <div class="shortcut-item"><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd><span>Move robot in 4 directions</span></div>
+          <div class="shortcut-item"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑↓←→</kbd><span>Move robot in 4 directions</span></div>
           <div class="shortcut-item"><kbd>Q</kbd> <kbd>E</kbd><span>Rotate head left / right</span></div>
-          <div class="shortcut-item"><kbd>W</kbd> / <kbd>Space</kbd><span>Walk / Stop toggle</span></div>
+          <div class="shortcut-item"><kbd>Space</kbd><span>Auto-Walk / Stop toggle</span></div>
           <div class="shortcut-item"><kbd>R</kbd> / <kbd>Shift+R</kbd><span>Reset camera / Reset robot</span></div>
           <div class="shortcut-item"><kbd>H</kbd><span>Hide / Show UI</span></div>
           <div class="shortcut-item"><kbd>F</kbd><span>Toggle Fullscreen</span></div>

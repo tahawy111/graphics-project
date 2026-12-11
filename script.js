@@ -799,7 +799,7 @@
 
     // 7. Cute Low-Poly Parked Cars along the street (outside central walk lane)
     function addParkedCar(cx, cz, bodyHex, dirX = 1) {
-      addObstacle(cx, cz, 2.3, 1.15);
+      addObstacle(cx, cz, 2.15, 1.05);
       // Chassis
       addEnvBox(cx, 0.36, cz, 2.1, 0.42, 1.0, bodyHex);
       // Cabin
@@ -842,15 +842,15 @@
 
     // 9. Stylized Sunny Trees (North yards, Park flanks, & down the Avenue)
     function addTree(tx, tz, scale = 1.0) {
-      addObstacle(tx, tz, 0.65 * scale, 0.65 * scale);
+      addObstacle(tx, tz, 0.42 * scale, 0.42 * scale);
       addEnvBox(tx, 0.7 * scale, tz, 0.32 * scale, 1.4 * scale, 0.32 * scale, "#C99E72");
       addEnvBox(tx, 1.75 * scale, tz, 1.45 * scale, 1.15 * scale, 1.45 * scale, "#7CE39B");
       addEnvBox(tx, 2.45 * scale, tz, 1.05 * scale, 0.85 * scale, 1.05 * scale, "#9CF0B4");
     }
 
     addTree(-8.6, -4.6, 1.05);
-    addTree(-2.5, -5.6, 0.95);
-    addTree( 4.2, -5.5, 1.0);
+    addTree(-2.5, -5.0, 0.95);
+    addTree( 4.0, -5.0, 1.0);
     addTree( 9.8, -4.6, 1.02);
     addTree(-20.8, -4.8, 1.05);
     addTree( 20.8, -4.8, 1.05);
@@ -897,13 +897,13 @@
     addEnvBox(13.8, 0.32, -2.55, 0.22, 0.48, 0.22, "#F87171");
     addEnvBox(13.8, 0.58, -2.55, 0.28, 0.10, 0.28, "#FCA5A5");
 
-    // Low white picket fence segments between houses
-    for (const fenceX of [-8.1, 3.9]) {
-      addObstacle(fenceX, -5.2, 1.25, 0.25);
+    // Low white picket fence segments cleanly between houses
+    for (const fenceX of [-8.6, 4.0]) {
+      addObstacle(fenceX, -7.2, 1.25, 0.25);
       for (let fx = fenceX - 0.5; fx <= fenceX + 0.5; fx += 0.28) {
-        addEnvBox(fx, 0.42, -5.2, 0.10, 0.62, 0.07, "#FFFFFF");
+        addEnvBox(fx, 0.42, -7.2, 0.10, 0.62, 0.07, "#FFFFFF");
       }
-      addEnvBox(fenceX, 0.48, -5.2, 1.2, 0.08, 0.06, "#FFFFFF");
+      addEnvBox(fenceX, 0.48, -7.2, 1.2, 0.08, 0.06, "#FFFFFF");
     }
   }
 
@@ -1472,33 +1472,126 @@
     return current + (target - current) * (1 - Math.exp(-speed * dt));
   }
 
-  function isPositionBlocked(x, z, radius = 0.52) {
+  const ROBOT_RADIUS = 0.44;
+  let lastSlideSign = 1;
+
+  function findFirstBlockingObstacle(x, z, radius = ROBOT_RADIUS) {
     for (const o of obstacles) {
-      if (
-        x + radius > o.minX &&
-        x - radius < o.maxX &&
-        z + radius > o.minZ &&
-        z - radius < o.maxZ
-      ) {
-        return true;
+      const cx = clamp(x, o.minX, o.maxX);
+      const cz = clamp(z, o.minZ, o.maxZ);
+      const dx = x - cx;
+      const dz = z - cz;
+      if (dx * dx + dz * dz < radius * radius) {
+        return o;
       }
     }
-    return false;
+    return null;
   }
 
-  function tryMoveRobot(dx, dz) {
-    let moved = false;
-    const nextX = robotState.x + dx;
-    if (!isPositionBlocked(nextX, robotState.z)) {
-      robotState.x = nextX;
-      moved = true;
+  function isCircleBlocked(x, z, radius = ROBOT_RADIUS) {
+    return findFirstBlockingObstacle(x, z, radius) !== null;
+  }
+
+  function resolveRobotCollisions(radius = ROBOT_RADIUS) {
+    for (let pass = 0; pass < 3; pass++) {
+      let pushed = false;
+      for (const o of obstacles) {
+        const cx = clamp(robotState.x, o.minX, o.maxX);
+        const cz = clamp(robotState.z, o.minZ, o.maxZ);
+        let dx = robotState.x - cx;
+        let dz = robotState.z - cz;
+        const distSq = dx * dx + dz * dz;
+
+        if (distSq >= radius * radius) continue;
+
+        pushed = true;
+        if (distSq > 1e-6) {
+          const dist = Math.sqrt(distSq);
+          const overlap = radius - dist;
+          robotState.x += (dx / dist) * overlap;
+          robotState.z += (dz / dist) * overlap;
+        } else {
+          // Inside box: push out along nearest edge
+          const dLeft = robotState.x - o.minX;
+          const dRight = o.maxX - robotState.x;
+          const dTop = robotState.z - o.minZ;
+          const dBottom = o.maxZ - robotState.z;
+          const minD = Math.min(dLeft, dRight, dTop, dBottom);
+          if (minD === dLeft) robotState.x = o.minX - radius;
+          else if (minD === dRight) robotState.x = o.maxX + radius;
+          else if (minD === dTop) robotState.z = o.minZ - radius;
+          else robotState.z = o.maxZ + radius;
+        }
+      }
+      if (!pushed) break;
     }
-    const nextZ = robotState.z + dz;
-    if (!isPositionBlocked(robotState.x, nextZ)) {
-      robotState.z = nextZ;
-      moved = true;
+  }
+
+  function moveRobotSmoothly(dx, dz) {
+    const intendedDist = Math.hypot(dx, dz);
+    if (intendedDist < 1e-6) return;
+
+    const startX = robotState.x;
+    const startZ = robotState.z;
+    const dirX = dx / intendedDist;
+    const dirZ = dz / intendedDist;
+
+    // Step 1: Apply full motion + smooth circle-vs-AABB depenetration (rolls off corners naturally)
+    robotState.x += dx;
+    robotState.z += dz;
+    resolveRobotCollisions();
+
+    const movedDist = Math.hypot(robotState.x - startX, robotState.z - startZ);
+
+    // Step 2: If walking mostly head-on into an obstacle (tree, car, bench, pole), glide around it tangentially
+    if (movedDist < intendedDist * 0.45) {
+      const blocker = findFirstBlockingObstacle(
+        startX + dirX * (ROBOT_RADIUS + 0.15),
+        startZ + dirZ * (ROBOT_RADIUS + 0.15),
+        ROBOT_RADIUS
+      );
+
+      // Perpendicular unit tangent vectors
+      const tanX = -dirZ;
+      const tanZ = dirX;
+
+      // Choose tangent sign away from obstacle center, with hysteresis to prevent oscillation
+      let sign = lastSlideSign;
+      if (blocker) {
+        const obsCenterX = (blocker.minX + blocker.maxX) * 0.5;
+        const obsCenterZ = (blocker.minZ + blocker.maxZ) * 0.5;
+        const awayDot = (startX - obsCenterX) * tanX + (startZ - obsCenterZ) * tanZ;
+        if (Math.abs(awayDot) > 0.04) {
+          sign = awayDot >= 0 ? 1 : -1;
+        }
+      }
+
+      const slideDist = intendedDist * 0.88;
+      const trySideClear = (s, checkAhead) => {
+        const candX = robotState.x + tanX * s * slideDist;
+        const candZ = robotState.z + tanZ * s * slideDist;
+        if (isCircleBlocked(candX, candZ, ROBOT_RADIUS * 0.92)) return false;
+        if (checkAhead) {
+          const aheadX = startX + tanX * s * 0.75;
+          const aheadZ = startZ + tanZ * s * 0.75;
+          if (isCircleBlocked(aheadX, aheadZ, ROBOT_RADIUS * 0.85)) return false;
+        }
+        return true;
+      };
+
+      let chosenSign = 0;
+      if (trySideClear(sign, true)) chosenSign = sign;
+      else if (trySideClear(-sign, true)) chosenSign = -sign;
+      else if (trySideClear(sign, false)) chosenSign = sign;
+      else if (trySideClear(-sign, false)) chosenSign = -sign;
+
+      if (chosenSign !== 0) {
+        lastSlideSign = chosenSign;
+        robotState.x += tanX * chosenSign * slideDist;
+        robotState.z += tanZ * chosenSign * slideDist;
+        resolveRobotCollisions();
+      }
     }
-    return moved;
   }
 
   function getGroundElevation(x, z) {
@@ -1743,6 +1836,7 @@
     wpIndex: 1,
     pauseTimer: 0,
     stuckTimer: 0,
+    steerYaw: null,
     lastCheckX: 0,
     lastCheckZ: 0,
   };
@@ -1753,6 +1847,7 @@
       robotState.returningToIdle = false;
       autoWalkState.pauseTimer = 0;
       autoWalkState.stuckTimer = 0;
+      autoWalkState.steerYaw = null;
       autoWalkState.lastCheckX = robotState.x;
       autoWalkState.lastCheckZ = robotState.z;
     } else {
@@ -1799,6 +1894,8 @@
     robotState.bobY = 0;
     autoWalkState.wpIndex = 1;
     autoWalkState.pauseTimer = 0;
+    autoWalkState.steerYaw = null;
+    lastSlideSign = 1;
     pickState.selectedId = null;
     selectedPartLabel.textContent = "None";
     resetScales();
@@ -1941,17 +2038,23 @@
   });
 
   // Keyboard Shortcuts
+  const MOVE_CODES = new Set([
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "KeyW",
+    "KeyA",
+    "KeyS",
+    "KeyD",
+  ]);
+
   window.addEventListener("keydown", (e) => {
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
 
-    if (
-      e.key === "ArrowUp" ||
-      e.key === "ArrowDown" ||
-      e.key === "ArrowLeft" ||
-      e.key === "ArrowRight"
-    ) {
+    if (MOVE_CODES.has(e.code)) {
       e.preventDefault();
-      activeKeys.add(e.key);
+      activeKeys.add(e.code);
       if (robotState.walking) {
         robotState.walking = false;
         syncWalkUI(true);
@@ -1960,26 +2063,28 @@
     }
 
     const k = e.key.toLowerCase();
-    if (k === "h") {
+    if (k === "h" || e.code === "KeyH") {
       toggleUI();
-    } else if (k === "w" || e.code === "Space") {
+    } else if (e.code === "Space") {
       e.preventDefault();
       toggleWalk();
-    } else if (k === "r") {
+    } else if (k === "r" || e.code === "KeyR") {
       if (e.shiftKey) resetRobot();
       else resetCamera();
-    } else if (k === "f") {
+    } else if (k === "f" || e.code === "KeyF") {
       toggleFullscreen();
     } else if (e.key === "?" || (e.shiftKey && k === "/")) {
       setShortcutsModal(shortcutsModal.hidden);
     } else if (e.key === "Escape") {
       setShortcutsModal(false);
     } else {
+      activeKeys.add(e.code);
       activeKeys.add(e.key);
     }
   });
 
   window.addEventListener("keyup", (e) => {
+    activeKeys.delete(e.code);
     activeKeys.delete(e.key);
   });
 
@@ -2005,12 +2110,17 @@
     for (const action of activeHolds) {
       applyAction(action, dt);
     }
-    if (activeKeys.has("q") || activeKeys.has("Q")) applyAction("head-left", dt);
-    if (activeKeys.has("e") || activeKeys.has("E")) applyAction("head-right", dt);
+    if (activeKeys.has("KeyQ") || activeKeys.has("q") || activeKeys.has("Q")) applyAction("head-left", dt);
+    if (activeKeys.has("KeyE") || activeKeys.has("e") || activeKeys.has("E")) applyAction("head-right", dt);
 
-    // 2. Manual 4-way / 360-degree locomotion from Arrow Keys + Continuous D-Pad Swipe
-    const keyRight = (activeKeys.has("ArrowRight") ? 1 : 0) - (activeKeys.has("ArrowLeft") ? 1 : 0);
-    const keyForward = (activeKeys.has("ArrowUp") ? 1 : 0) - (activeKeys.has("ArrowDown") ? 1 : 0);
+    // 2. Manual 4-way / 360-degree locomotion from WASD / Arrow Keys + Continuous D-Pad Swipe
+    const moveUp = activeKeys.has("ArrowUp") || activeKeys.has("KeyW");
+    const moveDown = activeKeys.has("ArrowDown") || activeKeys.has("KeyS");
+    const moveLeft = activeKeys.has("ArrowLeft") || activeKeys.has("KeyA");
+    const moveRight = activeKeys.has("ArrowRight") || activeKeys.has("KeyD");
+
+    const keyRight = (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
+    const keyForward = (moveUp ? 1 : 0) - (moveDown ? 1 : 0);
 
     const screenRight = dpadSwipe.active ? dpadSwipe.x : keyRight;
     const screenForward = dpadSwipe.active ? dpadSwipe.y : keyForward;
@@ -2051,15 +2161,26 @@
       moveZ /= len;
 
       const moveSpeed = 3.35;
-      robotState.targetFacingYaw = Math.atan2(moveX, moveZ);
       const prevX = robotState.x;
       const prevZ = robotState.z;
-      tryMoveRobot(moveX * moveSpeed * dt, moveZ * moveSpeed * dt);
-      const actualDist = Math.hypot(robotState.x - prevX, robotState.z - prevZ);
+      moveRobotSmoothly(moveX * moveSpeed * dt, moveZ * moveSpeed * dt);
+      const netDx = robotState.x - prevX;
+      const netDz = robotState.z - prevZ;
+      const actualDist = Math.hypot(netDx, netDz);
+      if (actualDist > 1e-4) {
+        // Blend facing smoothly toward actual glide path around trees/cars
+        const glideYaw = Math.atan2(netDx, netDz);
+        const inputYaw = Math.atan2(moveX, moveZ);
+        const glideBlend = actualDist < moveSpeed * dt * 0.7 ? 0.65 : 0.0;
+        robotState.targetFacingYaw =
+          inputYaw + shortestAngleDiff(inputYaw, glideYaw) * glideBlend;
+      } else {
+        robotState.targetFacingYaw = Math.atan2(moveX, moveZ);
+      }
       currentSpeed = actualDist / Math.max(dt, 1e-4);
       isStriding = true;
     } else if (robotState.walking) {
-      // 3. Autonomous Full-Area Walk Exploration
+      // 3. Autonomous Full-Area Walk Exploration with Multi-Feeler Steering
       if (autoWalkState.pauseTimer > 0) {
         autoWalkState.pauseTimer -= dt;
         robotState.headYaw = Math.sin(autoWalkState.pauseTimer * 3.4) * 0.42;
@@ -2070,35 +2191,60 @@
         const dz = wp.z - robotState.z;
         const dist = Math.hypot(dx, dz);
 
-        if (dist < 0.42) {
+        if (dist < 0.48) {
           autoWalkState.pauseTimer = wp.pause;
           autoWalkState.wpIndex = (autoWalkState.wpIndex + 1) % AUTO_WAYPOINTS.length;
           autoWalkState.stuckTimer = 0;
         } else {
-          let dirX = dx / dist;
-          let dirZ = dz / dist;
+          const goalYaw = Math.atan2(dx, dz);
+          let bestYaw = goalYaw;
 
-          // Feeler obstacle avoidance: test ahead & angled feelers
-          const probeDist = 0.85;
-          if (isPositionBlocked(robotState.x + dirX * probeDist, robotState.z + dirZ * probeDist)) {
-            const baseAng = Math.atan2(dirX, dirZ);
-            for (const offset of [0.65, -0.65, 1.25, -1.25, 1.85, -1.85]) {
-              const tx = Math.sin(baseAng + offset);
-              const tz = Math.cos(baseAng + offset);
-              if (!isPositionBlocked(robotState.x + tx * probeDist, robotState.z + tz * probeDist)) {
-                dirX = tx;
-                dirZ = tz;
+          // Score candidate steering angles across short + medium lookaheads
+          const offsets = [0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4, 2.0, -2.0];
+          const nearBlocked = isCircleBlocked(
+            robotState.x + Math.sin(goalYaw) * 0.9,
+            robotState.z + Math.cos(goalYaw) * 0.9
+          );
+          const farBlocked = isCircleBlocked(
+            robotState.x + Math.sin(goalYaw) * 1.7,
+            robotState.z + Math.cos(goalYaw) * 1.7
+          );
+
+          if (nearBlocked || farBlocked) {
+            for (const offset of offsets) {
+              const candYaw = goalYaw + offset;
+              const cx = Math.sin(candYaw);
+              const cz = Math.cos(candYaw);
+              const hitNear = isCircleBlocked(robotState.x + cx * 0.9, robotState.z + cz * 0.9);
+              const hitFar = isCircleBlocked(robotState.x + cx * 1.7, robotState.z + cz * 1.7);
+              if (!hitNear && !hitFar) {
+                bestYaw = candYaw;
                 break;
+              }
+              if (!hitNear && bestYaw === goalYaw) {
+                bestYaw = candYaw;
               }
             }
           }
 
+          if (autoWalkState.steerYaw === null) {
+            autoWalkState.steerYaw = bestYaw;
+          } else {
+            autoWalkState.steerYaw +=
+              shortestAngleDiff(autoWalkState.steerYaw, bestYaw) * (1 - Math.exp(-9 * dt));
+          }
+
+          const dirX = Math.sin(autoWalkState.steerYaw);
+          const dirZ = Math.cos(autoWalkState.steerYaw);
           const walkSpeed = 2.45;
-          robotState.targetFacingYaw = Math.atan2(dirX, dirZ);
           const prevX = robotState.x;
           const prevZ = robotState.z;
-          tryMoveRobot(dirX * walkSpeed * dt, dirZ * walkSpeed * dt);
-          const actualDist = Math.hypot(robotState.x - prevX, robotState.z - prevZ);
+          moveRobotSmoothly(dirX * walkSpeed * dt, dirZ * walkSpeed * dt);
+          const netDx = robotState.x - prevX;
+          const netDz = robotState.z - prevZ;
+          const actualDist = Math.hypot(netDx, netDz);
+          robotState.targetFacingYaw =
+            actualDist > 1e-4 ? Math.atan2(netDx, netDz) : autoWalkState.steerYaw;
           currentSpeed = actualDist / Math.max(dt, 1e-4);
           isStriding = true;
           robotState.returningToIdle = false;
@@ -2109,9 +2255,9 @@
             dt
           );
 
-          // Fail-safe: advance waypoint if stuck against a corner
+          // Fail-safe: advance waypoint if stuck against a wide building wall
           autoWalkState.stuckTimer += dt;
-          if (autoWalkState.stuckTimer > 1.4) {
+          if (autoWalkState.stuckTimer > 1.2) {
             const movedSince = Math.hypot(
               robotState.x - autoWalkState.lastCheckX,
               robotState.z - autoWalkState.lastCheckZ
@@ -2119,7 +2265,7 @@
             autoWalkState.lastCheckX = robotState.x;
             autoWalkState.lastCheckZ = robotState.z;
             autoWalkState.stuckTimer = 0;
-            if (movedSince < 0.25) {
+            if (movedSince < 0.3) {
               autoWalkState.wpIndex = (autoWalkState.wpIndex + 1) % AUTO_WAYPOINTS.length;
             }
           }
