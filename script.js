@@ -13,9 +13,6 @@
     return;
   }
 
-  // =========================================================
-  // 1. Matrix Math Utilities (Column-Major 4x4 Float32Array)
-  // =========================================================
   function mat4Identity(out = new Float32Array(16)) {
     out.fill(0);
     out[0] = 1;
@@ -190,9 +187,6 @@
     ];
   }
 
-  // =========================================================
-  // 2. Shader Compilation Helpers & Programs
-  // =========================================================
   function createShader(type, source) {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, source);
@@ -219,7 +213,6 @@
     return prog;
   }
 
-  // --- Program 1: Bright Daytime Sky Gradient ---
   const skyProgram = createProgram(
     `
     attribute vec2 aPos;
@@ -251,7 +244,6 @@
     `
   );
 
-  // --- Program 2: Infinite Horizon Grid with Smooth Fog ---
   const gridProgram = createProgram(
     `
     attribute vec3 aPos;
@@ -273,7 +265,6 @@
     void main() {
       float dist = length(vWorldPos.xz - uCamPos.xz);
 
-      // Analytic anti-aliased grid lines (works on all WebGL 1 devices without extensions)
       float aaWidth = 0.02 + dist * 0.0032;
 
       vec2 minorCoord = abs(fract(vWorldPos.xz - 0.5) - 0.5);
@@ -289,7 +280,6 @@
       vec3 col = mix(baseGround, minorCol, minorLine * 0.70);
       col = mix(col, majorCol, majorLine * 0.85);
 
-      // Gentle radial brightening & horizon fog fade
       float fogFactor = smoothstep(14.0, 72.0, dist);
       col = mix(col, uFogColor, fogFactor);
 
@@ -298,7 +288,6 @@
     `
   );
 
-  // --- Program 3: 3D Lit Cube Mesh Program ---
   const meshProgram = createProgram(
     `
     attribute vec3 aPos;
@@ -307,9 +296,11 @@
     uniform mat4 uViewProj;
     varying vec3 vNormal;
     varying vec3 vWorldPos;
+    varying vec3 vLocalPos;
     void main() {
       vec4 world = uModel * vec4(aPos, 1.0);
       vWorldPos = world.xyz;
+      vLocalPos = aPos;
       vNormal = mat3(uModel) * aNormal;
       gl_Position = uViewProj * world;
     }
@@ -318,20 +309,28 @@
     precision mediump float;
     varying vec3 vNormal;
     varying vec3 vWorldPos;
+    varying vec3 vLocalPos;
     uniform vec3 uColor;
     uniform float uHighlight;
     uniform float uEmissive;
     uniform float uAlpha;
+    uniform float uUnlit;
     uniform vec3 uCamPos;
     uniform vec3 uFogColor;
 
     void main() {
+      if (uUnlit > 0.5) {
+        float r = length(vLocalPos.xz * 2.0);
+        float blur = exp(-r * r * 3.0) * smoothstep(1.0, 0.18, r);
+        gl_FragColor = vec4(uColor, uAlpha * blur);
+        return;
+      }
+
       vec3 N = normalize(vNormal);
       vec3 L = normalize(vec3(0.55, 0.95, 0.65));
       vec3 V = normalize(uCamPos - vWorldPos);
       vec3 H = normalize(L + V);
 
-      // Bright daytime hemisphere ambient + warm sun + subtle rim (balanced to avoid top-face blowout)
       float hemi = N.y * 0.5 + 0.5;
       vec3 ambient = mix(vec3(0.52, 0.54, 0.58), vec3(0.66, 0.72, 0.79), hemi);
       float diff = max(dot(N, L), 0.0) * 0.46;
@@ -351,10 +350,6 @@
     `
   );
 
-  // =========================================================
-  // 3. Geometry Buffers (Cube from 2 Triangles per Face)
-  // =========================================================
-  // Full-screen quad for sky
   const skyBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf);
   gl.bufferData(
@@ -363,7 +358,6 @@
     gl.STATIC_DRAW
   );
 
-  // Huge ground plane for infinite horizon grid
   const GRID_EXTENT = 140;
   const gridBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
@@ -380,19 +374,18 @@
     gl.STATIC_DRAW
   );
 
-  // Unit Cube [-0.5, 0.5]^3: 6 faces * 2 triangles each = 36 indices
   const cubePositions = new Float32Array([
-    // Front (+Z)
+
     -0.5, -0.5,  0.5,   0.5, -0.5,  0.5,   0.5,  0.5,  0.5,  -0.5,  0.5,  0.5,
-    // Back (-Z)
+
      0.5, -0.5, -0.5,  -0.5, -0.5, -0.5,  -0.5,  0.5, -0.5,   0.5,  0.5, -0.5,
-    // Top (+Y)
+
     -0.5,  0.5,  0.5,   0.5,  0.5,  0.5,   0.5,  0.5, -0.5,  -0.5,  0.5, -0.5,
-    // Bottom (-Y)
+
     -0.5, -0.5, -0.5,   0.5, -0.5, -0.5,   0.5, -0.5,  0.5,  -0.5, -0.5,  0.5,
-    // Right (+X)
+
      0.5, -0.5,  0.5,   0.5, -0.5, -0.5,   0.5,  0.5, -0.5,   0.5,  0.5,  0.5,
-    // Left (-X)
+
     -0.5, -0.5, -0.5,  -0.5, -0.5,  0.5,  -0.5,  0.5,  0.5,  -0.5,  0.5, -0.5,
   ]);
 
@@ -426,7 +419,6 @@
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cubeIdxBuf);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, cubeIndices, gl.STATIC_DRAW);
 
-  // Uniform & attribute locations
   const skyLoc = {
     aPos: gl.getAttribLocation(skyProgram, "aPos"),
     uSunOffset: gl.getUniformLocation(skyProgram, "uSunOffset"),
@@ -449,15 +441,13 @@
     uHighlight: gl.getUniformLocation(meshProgram, "uHighlight"),
     uEmissive: gl.getUniformLocation(meshProgram, "uEmissive"),
     uAlpha: gl.getUniformLocation(meshProgram, "uAlpha"),
+    uUnlit: gl.getUniformLocation(meshProgram, "uUnlit"),
     uCamPos: gl.getUniformLocation(meshProgram, "uCamPos"),
     uFogColor: gl.getUniformLocation(meshProgram, "uFogColor"),
   };
 
   const FOG_COLOR = [0.91, 0.96, 1.0];
 
-  // =========================================================
-  // 4. Robot, Camera, and UI State
-  // =========================================================
   const robotState = {
     x: 0,
     z: 0,
@@ -516,16 +506,13 @@
   const pickState = {
     hoveredId: null,
     selectedId: null,
-    hitBoxes: [], // { id, label, group, side, invModel }
+    hitBoxes: [],
   };
 
   const activeHolds = new Set();
   const dpadSwipe = { x: 0, y: 0, active: false };
   const activeKeys = new Set();
 
-  // =========================================================
-  // 5. Light-Colored Neighborhood Street & Cozy Houses Scene
-  // =========================================================
   function hexRgb(hex) {
     const clean = hex.replace("#", "");
     const n = parseInt(clean, 16);
@@ -553,50 +540,43 @@
   }
 
   function buildNeighborhoodStreet() {
-    // 1. Continuous East-West Main Avenue (160 units into horizon fog)
+
     addEnvBox(0, 0.008, 0.55, 160, 0.016, 5.2, "#1E232A");
 
-    // Continuous North-South Cross-Streets at x = -17.5 and x = +17.5
     for (const roadX of [-17.5, 17.5]) {
       addEnvBox(roadX, 0.007, 0.55, 4.6, 0.014, 132, "#1E232A");
 
-      // Dashed white center stripes along Z (leaving intersection box clear)
       for (let lz = -60; lz <= 60; lz += 3.2) {
         if (lz > -2.8 && lz < 3.9) continue;
         addEnvBox(roadX, 0.022, lz, 0.18, 0.010, 1.7, "#FFFFFF", 0.14);
       }
 
-      // Solid white edge lines along cross-streets (north & south of avenue)
       for (const side of [-1, 1]) {
         addEnvBox(roadX + side * 2.08, 0.022, -33.5, 0.10, 0.010, 62, "#FFFFFF", 0.14);
         addEnvBox(roadX + side * 2.08, 0.022,  34.6, 0.10, 0.010, 62, "#FFFFFF", 0.14);
       }
 
-      // Crosswalk bars across the cross-street at north & south sides of avenue
       for (let cx = roadX - 1.65; cx <= roadX + 1.65; cx += 0.66) {
         addEnvBox(cx, 0.022, -2.55, 0.32, 0.010, 1.15, "#FFFFFF", 0.14);
         addEnvBox(cx, 0.022,  3.65, 0.32, 0.010, 1.15, "#FFFFFF", 0.14);
       }
     }
 
-    // Solid white edge lines along Main Avenue (segmented cleanly around intersections)
     const roadSegments = [
-      { cx: -49.9, len: 60.2 }, // x: -80 to -19.8
-      { cx:   0.0, len: 30.4 }, // x: -15.2 to +15.2
-      { cx:  49.9, len: 60.2 }, // x: +19.8 to +80
+      { cx: -49.9, len: 60.2 },
+      { cx:   0.0, len: 30.4 },
+      { cx:  49.9, len: 60.2 },
     ];
     for (const seg of roadSegments) {
       addEnvBox(seg.cx, 0.022, -1.82, seg.len, 0.010, 0.10, "#FFFFFF", 0.14);
       addEnvBox(seg.cx, 0.022,  2.92, seg.len, 0.010, 0.10, "#FFFFFF", 0.14);
     }
 
-    // Crisp white dashed center lane stripes along Main Avenue (skipping intersection centers)
     for (let lx = -72; lx <= 72; lx += 3.2) {
       if (Math.abs(lx + 17.5) < 2.6 || Math.abs(lx - 17.5) < 2.6) continue;
       addEnvBox(lx, 0.022, 0.55, 1.80, 0.010, 0.18, "#FFFFFF", 0.14);
     }
 
-    // Pedestrian crosswalk stripes (central neighborhood + intersection approaches)
     for (let cz = -1.3; cz <= 2.4; cz += 0.72) {
       addEnvBox( -7.4, 0.022, cz, 1.35, 0.010, 0.34, "#FFFFFF", 0.14);
       addEnvBox(  7.4, 0.022, cz, 1.35, 0.010, 0.34, "#FFFFFF", 0.14);
@@ -606,18 +586,17 @@
       addEnvBox( 20.4, 0.022, cz, 1.15, 0.010, 0.34, "#FFFFFF", 0.14);
     }
 
-    // 2. Segmented Sidewalks, Curbs & Lawns (breaking cleanly at intersections)
     for (const seg of roadSegments) {
-      // North sidewalk & curb
+
       addEnvBox(seg.cx, 0.06, -3.55, seg.len, 0.12, 3.0, "#F5F1E8");
       addEnvBox(seg.cx, 0.075, -2.06, seg.len, 0.15, 0.22, "#E6E0D6");
-      // South sidewalk & curb
+
       addEnvBox(seg.cx, 0.05, 4.45, seg.len, 0.10, 2.5, "#F5F1E8");
       addEnvBox(seg.cx, 0.065, 3.20, seg.len, 0.13, 0.22, "#E6E0D6");
-      // North pastel lawns
+
       addEnvBox(seg.cx, 0.03, -8.8, seg.len, 0.06, 7.6, "#D9F2D0");
     }
-    // Outer north/south sidewalks along cross-streets
+
     for (const roadX of [-17.5, 17.5]) {
       for (const side of [-1, 1]) {
         const sx = roadX + side * 2.95;
@@ -626,13 +605,11 @@
       }
     }
 
-    // 3. Sunny Park & Tiered Water Fountain Plaza (South Side, low-height so camera view stays clear)
     addEnvBox(0.5, 0.025, 10.2, 29.8, 0.05, 8.9, "#D5F2C9");
-    // Sandstone park paths forming a cross to the fountain
+
     addEnvBox(0.5, 0.038, 10.0, 2.2, 0.04, 8.6, "#F4EFE6");
     addEnvBox(0.5, 0.038, 9.8, 18.0, 0.04, 2.0, "#F4EFE6");
 
-    // Tiered Water Fountain at (0.5, 9.8) — total height 1.20 (well below camera ray)
     addObstacle(0.5, 9.8, 2.5, 2.5);
     addEnvBox(0.5, 0.22, 9.8, 2.4, 0.36, 2.4, "#E2E8F0");
     addEnvBox(0.5, 0.38, 9.8, 2.0, 0.12, 2.0, "#67E8F9", 0.22);
@@ -640,7 +617,6 @@
     addEnvBox(0.5, 0.96, 9.8, 1.05, 0.14, 1.05, "#E2E8F0");
     addEnvBox(0.5, 1.12, 9.8, 0.34, 0.22, 0.34, "#7DD3FC", 0.28);
 
-    // Colorful low flowerbeds & hedges in the park
     const flowerSpots = [
       [-3.8, 7.3, "#F9A8D4"], [-2.8, 7.3, "#FDE047"],
       [ 4.2, 7.3, "#C4B5FD"], [ 5.2, 7.3, "#F9A8D4"],
@@ -652,7 +628,6 @@
       addEnvBox(fx, 0.28, fz, 0.72, 0.14, 0.42, fHex, 0.06);
     }
 
-    // 4. Helper for 360-degree Cozy Pastel Houses (windows on all 4 sides!)
     function addHouse(cx, cz, width, height, depth, wallHex, roofHex, doorHex, facing = 1, trimHex = "#FFFFFF") {
       addObstacle(cx, cz, width + 0.4, depth + 0.6);
 
@@ -663,13 +638,11 @@
       addEnvBox(cx, 0.3 + height + 0.96, cz, width * 0.42, 0.30, depth * 0.42, roofHex);
       addEnvBox(cx + width * 0.26, 0.3 + height + 0.9, cz - facing * depth * 0.16, 0.45, 1.0, 0.45, "#E8C5B0");
 
-      // Front door & porch step facing road (+Z if facing=1, -Z if facing=-1)
       const fz = cz + facing * (depth * 0.5 + 0.04);
       addEnvBox(cx, 0.3 + 0.9, fz, 0.9, 1.8, 0.08, doorHex);
       addEnvBox(cx, 0.18, cz + facing * (depth * 0.5 + 0.38), 1.45, 0.16, 0.65, "#EDE9E0");
       addEnvBox(cx, 0.3 + 1.98, cz + facing * (depth * 0.5 + 0.34), 1.45, 0.14, 0.68, roofHex);
 
-      // Front windows
       const wxOff = width * 0.31;
       for (const side of [-1, 1]) {
         const wx = cx + side * wxOff;
@@ -678,7 +651,6 @@
         addEnvBox(wx, wy, fz + facing * 0.02, 0.74, 0.74, 0.06, "#BAE6FD", 0.08);
       }
 
-      // Back windows so orbiting behind houses never shows a blank wall
       const bz = cz - facing * (depth * 0.5 + 0.04);
       for (const side of [-1, 1]) {
         const wx = cx + side * wxOff;
@@ -687,7 +659,6 @@
         addEnvBox(wx, wy, bz - facing * 0.02, 0.70, 0.70, 0.06, "#BAE6FD", 0.06);
       }
 
-      // Side windows on -X and +X walls
       for (const sideX of [-1, 1]) {
         const sx = cx + sideX * (width * 0.5 + 0.04);
         const wy = 0.3 + height * 0.56;
@@ -701,19 +672,17 @@
       }
     }
 
-    // 5. Helper for Neighborhood Shops / Café / Library
     function addShop(cx, cz, width, height, depth, wallHex, awningA, awningB, signHex, facing = 1) {
       addObstacle(cx, cz, width + 0.4, depth + 0.7);
       addEnvBox(cx, 0.15, cz, width + 0.3, 0.3, depth + 0.3, "#E2E8F0");
       addEnvBox(cx, 0.3 + height * 0.5, cz, width, height, depth, wallHex);
-      // Flat parapet roof trim
+
       addEnvBox(cx, 0.3 + height + 0.16, cz, width + 0.25, 0.32, depth + 0.25, "#FFFFFF");
 
       const fz = cz + facing * (depth * 0.5 + 0.04);
-      // Glowing storefront sign board on parapet
+
       addEnvBox(cx, 0.3 + height + 0.18, fz + facing * 0.12, width * 0.68, 0.46, 0.14, signHex, 0.16);
 
-      // Striped awning over storefront
       const numStripes = 6;
       const stripeW = (width * 0.92) / numStripes;
       for (let i = 0; i < numStripes; i++) {
@@ -729,7 +698,6 @@
         );
       }
 
-      // Entrance glass door + wide shop display windows
       addEnvBox(cx, 0.3 + 0.92, fz, 0.95, 1.84, 0.08, "#93C5FD", 0.10);
       for (const side of [-1, 1]) {
         const wx = cx + side * (width * 0.30);
@@ -737,7 +705,6 @@
         addEnvBox(wx, 0.3 + 1.05, fz + facing * 0.02, width * 0.23, 1.05, 0.06, "#BAE6FD", 0.12);
       }
 
-      // Side & back windows for 360 views
       const bz = cz - facing * (depth * 0.5 + 0.04);
       for (const side of [-1, 1]) {
         addEnvBox(cx + side * (width * 0.28), 0.3 + height * 0.55, bz, 0.9, 0.85, 0.07, "#FFFFFF");
@@ -750,14 +717,12 @@
       }
     }
 
-    // North-side central block: Café, Houses, and Corner Mini-Market (facing = +1)
     addShop(-11.8, -8.0, 4.6, 3.2, 3.6, "#FFF6E5", "#F97316", "#FFFFFF", "#FDBA74", 1);
     addHouse( -5.4, -7.8, 4.4, 3.0, 3.6, "#FFF9ED", "#F5A68E", "#E6A15C", 1);
     addHouse(  0.8, -8.3, 4.8, 3.5, 3.8, "#EBF5FF", "#F6C28B", "#7ED6B9", 1);
     addHouse(  7.2, -7.9, 4.2, 2.9, 3.5, "#F1FAEE", "#9CC2E6", "#F2B58A", 1);
     addShop( 12.6, -8.0, 4.2, 3.1, 3.6, "#EAF9F1", "#38BDF8", "#FFFFFF", "#6EE7B7", 1);
 
-    // Outdoor Café patio tables with pastel umbrellas on sidewalk in front of Café
     for (const tx of [-12.8, -10.8]) {
       addObstacle(tx, -3.9, 0.85, 0.85);
       addEnvBox(tx, 0.42, -3.9, 0.10, 0.62, 0.10, "#94A3B8");
@@ -766,7 +731,6 @@
       addEnvBox(tx, 2.02, -3.9, 1.15, 0.16, 1.15, "#FDA4AF");
     }
 
-    // Continuing neighborhood blocks down the avenue beyond both intersections (North side)
     addHouse(-23.2, -8.1, 4.4, 3.1, 3.6, "#FCEFF4", "#A6C8E8", "#E6B07E", 1);
     addHouse(-29.8, -8.3, 4.6, 3.3, 3.7, "#FFF9ED", "#F5A68E", "#7ED6B9", 1);
     addShop( -36.5, -8.2, 4.5, 3.2, 3.6, "#EEF2FF", "#60A5FA", "#FFFFFF", "#93C5FD", 1);
@@ -775,20 +739,17 @@
     addHouse( 29.8, -8.3, 4.6, 3.0, 3.6, "#EBF5FF", "#9CC2E6", "#E6A15C", 1);
     addShop(  36.5, -8.1, 4.4, 3.3, 3.6, "#FDF2F8", "#F472B6", "#FFFFFF", "#F9A8D4", 1);
 
-    // South-side Townhouses & Community Bookshop behind the park (z = +18.2, facing = -1 toward road)
     addShop( -11.4, 18.0, 4.6, 3.2, 3.6, "#EEF6FF", "#60A5FA", "#FFFFFF", "#7DD3FC", -1);
     addHouse( -4.8, 18.4, 4.4, 3.1, 3.5, "#EDF6FF", "#F4B09A", "#E6A15C", -1);
     addHouse(  1.6, 18.6, 4.6, 3.4, 3.6, "#FFF8EC", "#9CC2E6", "#86D2B8", -1);
     addHouse(  8.0, 18.3, 4.3, 3.0, 3.5, "#F1FAEE", "#F6C28B", "#F2B58A", -1);
     addShop(  13.4, 18.1, 4.2, 3.1, 3.6, "#FFF4E6", "#FB923C", "#FFFFFF", "#FDBA74", -1);
 
-    // Continuing blocks beyond intersections on South side (z = +11.5, facing = -1)
     addHouse(-23.2, 11.4, 4.4, 3.0, 3.5, "#FFF9ED", "#9CC2E6", "#E6A15C", -1);
     addHouse(-29.8, 11.6, 4.5, 3.2, 3.6, "#EAF9F1", "#F5A68E", "#7ED6B9", -1);
     addHouse( 23.2, 11.4, 4.4, 3.1, 3.5, "#FCEFF4", "#A6C8E8", "#86D2B8", -1);
     addHouse( 29.8, 11.6, 4.6, 3.3, 3.6, "#FFF8EC", "#F6C28B", "#E6A15C", -1);
 
-    // 6. Bus Stop Shelter on South Sidewalk (x = 9.2, z = 4.4)
     addObstacle(9.2, 4.6, 2.3, 1.0);
     addEnvBox(8.2, 1.15, 4.85, 0.10, 2.2, 0.10, "#94A3B8");
     addEnvBox(10.2, 1.15, 4.85, 0.10, 2.2, 0.10, "#94A3B8");
@@ -797,23 +758,22 @@
     addEnvBox(7.7, 1.35, 3.75, 0.08, 2.6, 0.08, "#64748B");
     addEnvBox(7.7, 2.55, 3.75, 0.48, 0.48, 0.10, "#FACC15", 0.15);
 
-    // 7. Cute Low-Poly Parked Cars along the street (outside central walk lane)
     function addParkedCar(cx, cz, bodyHex, dirX = 1) {
       addObstacle(cx, cz, 2.15, 1.05);
-      // Chassis
+
       addEnvBox(cx, 0.36, cz, 2.1, 0.42, 1.0, bodyHex);
-      // Cabin
+
       addEnvBox(cx - dirX * 0.12, 0.72, cz, 1.15, 0.36, 0.88, "#FFFFFF");
-      // Windshield & rear glass
+
       addEnvBox(cx + dirX * 0.48, 0.71, cz, 0.08, 0.26, 0.76, "#7DD3FC", 0.10);
       addEnvBox(cx - dirX * 0.71, 0.71, cz, 0.08, 0.26, 0.76, "#7DD3FC", 0.10);
-      // 4 dark wheels
+
       for (const wx of [-0.65, 0.65]) {
         for (const wz of [-0.46, 0.46]) {
           addEnvBox(cx + wx, 0.16, cz + wz, 0.34, 0.30, 0.14, "#334155");
         }
       }
-      // Headlights & Taillights
+
       for (const lz of [-0.32, 0.32]) {
         addEnvBox(cx + dirX * 1.06, 0.38, cz + lz, 0.06, 0.14, 0.20, "#FEF08A", 0.42);
         addEnvBox(cx - dirX * 1.06, 0.38, cz + lz, 0.06, 0.14, 0.20, "#F87171", 0.30);
@@ -825,7 +785,6 @@
     addParkedCar(-26.0,  1.95, "#6EE7B7",  1);
     addParkedCar( 26.2, -0.85, "#FDA4AF", -1);
 
-    // 8. Corner Traffic Lights at both Intersections
     function addTrafficLight(lx, lz) {
       addObstacle(lx, lz, 0.35, 0.35);
       addEnvBox(lx, 1.45, lz, 0.12, 2.8, 0.12, "#64748B");
@@ -840,7 +799,6 @@
     addTrafficLight( 14.7, -2.25);
     addTrafficLight( 14.7,  3.35);
 
-    // 9. Stylized Sunny Trees (North yards, Park flanks, & down the Avenue)
     function addTree(tx, tz, scale = 1.0) {
       addObstacle(tx, tz, 0.42 * scale, 0.42 * scale);
       addEnvBox(tx, 0.7 * scale, tz, 0.32 * scale, 1.4 * scale, 0.32 * scale, "#C99E72");
@@ -855,7 +813,6 @@
     addTree(-20.8, -4.8, 1.05);
     addTree( 20.8, -4.8, 1.05);
 
-    // South park flanking trees (kept outside central camera lane x in [-6, 6] for clear portrait view)
     addTree( -8.8,  9.2, 1.05);
     addTree( 11.4,  9.4, 1.05);
     addTree(-14.2, 12.8, 1.0);
@@ -863,7 +820,6 @@
     addTree(-20.8,  6.2, 1.02);
     addTree( 20.8,  6.2, 1.02);
 
-    // 10. Street Lamps along North & South Sidewalks
     function addLamp(lx, lz, dirZ = 1) {
       addObstacle(lx, lz, 0.42, 0.42);
       addEnvBox(lx, 0.18, lz, 0.30, 0.20, 0.30, "#CBD5E1");
@@ -879,7 +835,6 @@
       addLamp(lx, 3.55, -1);
     }
 
-    // 11. Park Benches, Fire Hydrant & Picket Fences
     function addBench(bx, bz, facingZ = 1) {
       addObstacle(bx, bz, 1.35, 0.55);
       addEnvBox(bx, 0.36, bz, 1.3, 0.08, 0.45, "#E0A96D");
@@ -892,12 +847,10 @@
     addBench(-2.6,  9.8,  -1);
     addBench( 3.6,  9.8,  -1);
 
-    // Cute red fire hydrant near corner
     addObstacle(13.8, -2.55, 0.35, 0.35);
     addEnvBox(13.8, 0.32, -2.55, 0.22, 0.48, 0.22, "#F87171");
     addEnvBox(13.8, 0.58, -2.55, 0.28, 0.10, 0.28, "#FCA5A5");
 
-    // Low white picket fence segments cleanly between houses
     for (const fenceX of [-8.6, 4.0]) {
       addObstacle(fenceX, -7.2, 1.25, 0.25);
       for (let fx = fenceX - 0.5; fx <= fenceX + 0.5; fx += 0.28) {
@@ -909,14 +862,12 @@
 
   buildNeighborhoodStreet();
 
-  // =========================================================
-  // 6. Draw Helpers
-  // =========================================================
   function drawMeshBox(modelMatrix, colorRgb, options = {}) {
     const {
       highlight = 0,
       emissive = 0,
       alpha = 1,
+      unlit = 0,
       pickMeta = null,
     } = options;
 
@@ -925,6 +876,7 @@
     gl.uniform1f(meshLoc.uHighlight, highlight);
     gl.uniform1f(meshLoc.uEmissive, emissive);
     gl.uniform1f(meshLoc.uAlpha, alpha);
+    gl.uniform1f(meshLoc.uUnlit, unlit);
 
     gl.drawElements(gl.TRIANGLES, 36, gl.UNSIGNED_SHORT, 0);
 
@@ -948,9 +900,6 @@
     return 0.0;
   }
 
-  // =========================================================
-  // 7. Light-Colored Hierarchical 3D Robot Rendering
-  // =========================================================
   const COL_ARMOR_WHITE = hexRgb("#F4F7FC");
   const COL_ARMOR_SOFT  = hexRgb("#E5ECF6");
   const COL_ACCENT_BLUE = hexRgb("#6BB8FF");
@@ -968,19 +917,16 @@
     const sArms  = robotState.scale.arms;
     const sLegs  = robotState.scale.legs;
 
-    // Root transform: sits cleanly on groundY + bobY, faces facingYaw, scaled by sWhole
     let root = mat4Identity();
     root = mat4Translate(root, robotState.x, robotState.groundY + robotState.bobY, robotState.z);
     root = mat4RotateY(root, robotState.facingYaw);
     root = mat4Scale(root, sWhole, sWhole, sWhole);
 
-    // Exact leg dimensions so feet rest flush at y = 0 regardless of sLegs
     const thighLen = 0.42 * sLegs;
     const shinLen  = 0.40 * sLegs;
     const footH    = 0.14 * sLegs;
-    const hipY     = thighLen + shinLen + footH + 0.06 * sLegs; // ~1.02 * sLegs
+    const hipY     = thighLen + shinLen + footH + 0.06 * sLegs;
 
-    // Upper body root with natural forward lean & counter-twist while walking
     let bodyRoot = mat4Translate(root, 0, hipY, 0);
     bodyRoot = mat4RotateY(bodyRoot, robotState.torsoTwist);
     bodyRoot = mat4RotateX(bodyRoot, robotState.torsoLean);
@@ -989,42 +935,34 @@
     const shoulderY  = bodyHeight - 0.16 * sBody;
     const neckY      = bodyHeight + 0.08 * sBody;
 
-    // --- BODY / TORSO ---
     const bodyPick = { id: "body", label: "Body", group: "body" };
     const bodyHl = partHighlight("body");
 
-    // Pelvis (anchored at hip height so legs stay aligned)
     let mPelvis = mat4Translate(root, 0, hipY - 0.04, 0);
     mPelvis = mat4Scale(mPelvis, 0.72 * sBody, 0.22, 0.44 * sBody);
     drawMeshBox(mPelvis, COL_ARMOR_SOFT, { highlight: bodyHl, pickMeta: bodyPick });
 
-    // Waist joint ring
     let mWaist = mat4Translate(bodyRoot, 0, 0.10, 0);
     mWaist = mat4Scale(mWaist, 0.56 * sBody, 0.14, 0.36 * sBody);
     drawMeshBox(mWaist, COL_JOINT_METAL, { highlight: bodyHl, pickMeta: bodyPick });
 
-    // Main chest torso
     const torsoCenterY = 0.16 + bodyHeight * 0.44;
     let mTorso = mat4Translate(bodyRoot, 0, torsoCenterY, 0);
     mTorso = mat4Scale(mTorso, 0.96 * sBody, bodyHeight * 0.82, 0.56 * sBody);
     drawMeshBox(mTorso, COL_ARMOR_WHITE, { highlight: bodyHl, pickMeta: bodyPick });
 
-    // Sky-blue chest trim plate
     let mChest = mat4Translate(bodyRoot, 0, torsoCenterY + 0.08 * sBody, 0.29 * sBody);
     mChest = mat4Scale(mChest, 0.66 * sBody, 0.42 * sBody, 0.07);
     drawMeshBox(mChest, COL_ACCENT_BLUE, { highlight: bodyHl, pickMeta: bodyPick });
 
-    // Glowing cyan chest core
     let mCore = mat4Translate(bodyRoot, 0, torsoCenterY + 0.10 * sBody, 0.33 * sBody);
     mCore = mat4Scale(mCore, 0.22 * sBody, 0.22 * sBody, 0.05);
     drawMeshBox(mCore, COL_CYAN_GLOW, { highlight: bodyHl, emissive: 0.45, pickMeta: bodyPick });
 
-    // Neck cylinder-box
     let mNeck = mat4Translate(bodyRoot, 0, neckY, 0);
     mNeck = mat4Scale(mNeck, 0.24 * sBody, 0.18, 0.24 * sBody);
     drawMeshBox(mNeck, COL_JOINT_WARM, { highlight: bodyHl, pickMeta: bodyPick });
 
-    // --- HEAD (Child of Body, rotates around Y via headYaw) ---
     const headPick = { id: "head", label: "Head", group: "head" };
     const headHl = partHighlight("head");
 
@@ -1065,7 +1003,6 @@
     mAntTip = mat4Scale(mAntTip, 0.13 * sHead, 0.13 * sHead, 0.13 * sHead);
     drawMeshBox(mAntTip, COL_CYAN_GLOW, { highlight: headHl, emissive: 0.55, pickMeta: headPick });
 
-    // --- ARMS & ELBOWS (Hierarchical Shoulder -> Upper Arm -> Elbow -> Forearm) ---
     function drawArmChain(sideChar, signX, shoulderAngle, elbowAngle) {
       const armId = sideChar === "R" ? "right-arm" : "left-arm";
       const armLabel = sideChar === "R" ? "Right Arm" : "Left Arm";
@@ -1109,7 +1046,6 @@
     drawArmChain("R", -1, robotState.rightArmAngle, robotState.rightElbowAngle);
     drawArmChain("L",  1, robotState.leftArmAngle,  robotState.leftElbowAngle);
 
-    // --- LEGS (Articulated 2-Segment Hierarchy: Hip -> Thigh -> Knee -> Shin + Foot) ---
     function drawLegChain(sideChar, signX, hipAngle, kneeAngle) {
       const legId = sideChar === "R" ? "right-leg" : "left-leg";
       const legLabel = sideChar === "R" ? "Right Leg" : "Left Leg";
@@ -1127,7 +1063,6 @@
       mThigh = mat4Scale(mThigh, 0.25 * sLegs, thighLen, 0.27 * sLegs);
       drawMeshBox(mThigh, COL_ARMOR_WHITE, { highlight: legHl, pickMeta: legPick });
 
-      // Articulated knee pivot at bottom of thigh (positive kneeAngle bends shin backward naturally)
       let kneePivot = mat4Translate(hipPivot, 0, -thighLen - 0.05 * sLegs, 0);
       kneePivot = mat4RotateX(kneePivot, kneeAngle);
 
@@ -1149,6 +1084,8 @@
     drawLegChain("L",  1, robotState.leftLegAngle,  robotState.leftKneeAngle);
   }
 
+  const COL_ROBOT_SHADOW = hexRgb("#1E293B");
+
   function drawRobotShadow() {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -1159,16 +1096,13 @@
     let m = mat4Identity();
     m = mat4Translate(m, robotState.x, robotState.groundY + 0.030, robotState.z);
     m = mat4RotateY(m, robotState.facingYaw);
-    m = mat4Scale(m, 1.32 * sWhole * shrink, 0.005, 0.88 * sWhole * shrink);
-    drawMeshBox(m, [0.08, 0.10, 0.14], { alpha: 0.34 });
+    m = mat4Scale(m, 1.90 * sWhole * shrink, 0.002, 1.35 * sWhole * shrink);
+    drawMeshBox(m, COL_ROBOT_SHADOW, { alpha: 0.28, unlit: 1.0 });
 
     gl.depthMask(true);
     gl.disable(gl.BLEND);
   }
 
-  // =========================================================
-  // 8. Canvas Resize & Perspective Projection
-  // =========================================================
   let aspect = 16 / 9;
 
   function resizeCanvas() {
@@ -1201,9 +1135,6 @@
   }
   resizeCanvas();
 
-  // =========================================================
-  // 9. Ray-OBB Part Picking
-  // =========================================================
   function rayFromClient(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -1270,9 +1201,6 @@
     return closest;
   }
 
-  // =========================================================
-  // 10. UI Elements & Sync Helpers
-  // =========================================================
   const uiOverlay = document.getElementById("ui-overlay");
   const selectedPartLabel = document.getElementById("selected-part-label");
   const walkDot = document.getElementById("walk-dot");
@@ -1322,9 +1250,6 @@
     partTooltip.classList.add("visible");
   }
 
-  // =========================================================
-  // 11. Pointer / Mouse / Touch Camera Controls
-  // =========================================================
   const pointers = new Map();
   let isDragging = false;
   let dragMoved = false;
@@ -1360,7 +1285,7 @@
   });
 
   canvas.addEventListener("pointermove", (e) => {
-    // Smooth camera angle parallax from mouse movement across the screen
+
     if (e.pointerType === "mouse" && !isDragging) {
       const rect = canvas.getBoundingClientRect();
       const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
@@ -1401,7 +1326,6 @@
       return;
     }
 
-    // Hover picking
     const hit = pickRobotPart(e.clientX, e.clientY);
     pickState.hoveredId = hit ? hit.id : null;
     canvas.style.cursor = hit ? "pointer" : "grab";
@@ -1455,9 +1379,6 @@
     { passive: false }
   );
 
-  // =========================================================
-  // 12. Locomotion, Collision, D-Pad & Joint Actions
-  // =========================================================
   function clamp(v, min, max) {
     return Math.max(min, Math.min(max, v));
   }
@@ -1511,7 +1432,7 @@
           robotState.x += (dx / dist) * overlap;
           robotState.z += (dz / dist) * overlap;
         } else {
-          // Inside box: push out along nearest edge
+
           const dLeft = robotState.x - o.minX;
           const dRight = o.maxX - robotState.x;
           const dTop = robotState.z - o.minZ;
@@ -1536,14 +1457,12 @@
     const dirX = dx / intendedDist;
     const dirZ = dz / intendedDist;
 
-    // Step 1: Apply full motion + smooth circle-vs-AABB depenetration (rolls off corners naturally)
     robotState.x += dx;
     robotState.z += dz;
     resolveRobotCollisions();
 
     const movedDist = Math.hypot(robotState.x - startX, robotState.z - startZ);
 
-    // Step 2: If walking mostly head-on into an obstacle (tree, car, bench, pole), glide around it tangentially
     if (movedDist < intendedDist * 0.45) {
       const blocker = findFirstBlockingObstacle(
         startX + dirX * (ROBOT_RADIUS + 0.15),
@@ -1551,11 +1470,9 @@
         ROBOT_RADIUS
       );
 
-      // Perpendicular unit tangent vectors
       const tanX = -dirZ;
       const tanZ = dirX;
 
-      // Choose tangent sign away from obstacle center, with hysteresis to prevent oscillation
       let sign = lastSlideSign;
       if (blocker) {
         const obsCenterX = (blocker.minX + blocker.maxX) * 0.5;
@@ -1600,6 +1517,7 @@
     if (onMainRoad || onCrossStreet) return 0.0;
 
     if (z < -2.05 && z >= -5.05 && Math.abs(x) < 80) return 0.12;
+    if (z < -5.05 && z >= -12.6 && Math.abs(x) < 80) return 0.06;
     if (z > 3.15 && z <= 5.72 && Math.abs(x) < 80) return 0.10;
 
     const onCrossSidewalk =
@@ -1710,7 +1628,6 @@
     btn.addEventListener("lostpointercapture", endHold);
   });
 
-  // Cross D-Pad Continuous 360° Swipe & Tap Controller
   function syncDpadVisuals(dirInput) {
     document.querySelectorAll(".dpad-btn[data-move]").forEach((btn) => {
       const dir = btn.dataset.move;
@@ -1743,7 +1660,7 @@
       }
 
       dpadSwipe.x = dx / dist;
-      dpadSwipe.y = -dy / dist; // up on screen = +1 forward
+      dpadSwipe.y = -dy / dist;
       dpadSwipe.active = true;
 
       if (robotState.walking) {
@@ -1800,7 +1717,6 @@
     pad.addEventListener("lostpointercapture", endPadSwipe);
   });
 
-  // L / R side toggle buttons
   document.querySelectorAll(".side-toggle").forEach((toggle) => {
     const group = toggle.dataset.sideGroup;
     toggle.querySelectorAll(".side-btn").forEach((btn) => {
@@ -1810,26 +1726,25 @@
     });
   });
 
-  // Autonomous Multi-Zone Waypoint Explorer (Roams across intersections, shops, & park)
   const AUTO_WAYPOINTS = [
     { x:  0.0, z:  0.5, pause: 0.0 },
     { x:  7.4, z:  0.5, pause: 0.0 },
-    { x: 17.5, z:  0.5, pause: 0.6 }, // East intersection center
-    { x: 23.0, z:  0.5, pause: 0.8 }, // Past east intersection down avenue
-    { x: 17.5, z: -3.6, pause: 0.0 }, // Cross north
-    { x: 12.2, z: -4.2, pause: 1.1 }, // Corner Mini-Market entrance
-    { x:  1.2, z: -4.2, pause: 1.1 }, // Middle pastel house porch
-    { x: -5.4, z: -4.2, pause: 0.9 }, // Coral-roof house porch
-    { x: -9.8, z: -4.5, pause: 1.1 }, // Café outdoor patio
-    { x: -17.5, z: -2.0, pause: 0.0 }, // West intersection
-    { x: -23.0, z:  0.5, pause: 0.8 }, // Past west intersection down avenue
-    { x: -17.5, z:  4.5, pause: 0.0 }, // South sidewalk west
-    { x: -5.6, z:  4.4, pause: 0.5 }, // Front sidewalk
-    { x: -5.6, z:  9.8, pause: 0.7 }, // Sunny park path west
-    { x: -1.4, z:  9.8, pause: 1.2 }, // Water fountain plaza
-    { x:  2.4, z:  9.8, pause: 0.8 }, // Sunny park path east
-    { x:  6.2, z:  4.5, pause: 0.8 }, // Bus stop
-    { x:  2.8, z:  1.0, pause: 0.0 }, // Return to main avenue
+    { x: 17.5, z:  0.5, pause: 0.6 },
+    { x: 23.0, z:  0.5, pause: 0.8 },
+    { x: 17.5, z: -3.6, pause: 0.0 },
+    { x: 12.2, z: -4.2, pause: 1.1 },
+    { x:  1.2, z: -4.2, pause: 1.1 },
+    { x: -5.4, z: -4.2, pause: 0.9 },
+    { x: -9.8, z: -4.5, pause: 1.1 },
+    { x: -17.5, z: -2.0, pause: 0.0 },
+    { x: -23.0, z:  0.5, pause: 0.8 },
+    { x: -17.5, z:  4.5, pause: 0.0 },
+    { x: -5.6, z:  4.4, pause: 0.5 },
+    { x: -5.6, z:  9.8, pause: 0.7 },
+    { x: -1.4, z:  9.8, pause: 1.2 },
+    { x:  2.4, z:  9.8, pause: 0.8 },
+    { x:  6.2, z:  4.5, pause: 0.8 },
+    { x:  2.8, z:  1.0, pause: 0.0 },
   ];
 
   const autoWalkState = {
@@ -1870,7 +1785,6 @@
     });
   }
 
-  // Reset Robot
   function resetRobot() {
     robotState.x = 0;
     robotState.z = 0;
@@ -1903,7 +1817,6 @@
   }
   document.getElementById("btn-reset-robot").addEventListener("click", resetRobot);
 
-  // Reset Camera
   function resetCamera() {
     cameraState.targetYaw = 0.24;
     cameraState.targetPitch = 0.19;
@@ -1915,9 +1828,6 @@
   }
   document.getElementById("btn-reset-camera").addEventListener("click", resetCamera);
 
-  // =========================================================
-  // 13. Scaling Sliders, Collapsible Panels, Tabs, & Modals
-  // =========================================================
   const scaleBindings = [
     ["whole", "slider-scale-whole", "val-scale-whole"],
     ["head",  "slider-scale-head",  "val-scale-head"],
@@ -1954,7 +1864,6 @@
     btnScaleToggle.setAttribute("aria-expanded", String(open));
   });
 
-  // Mobile Portrait Bottom Sheet Handle (Tap or Vertical Swipe) & Tabs
   let sheetSwipeStartY = 0;
   let sheetSwiping = false;
   let sheetDidSwipe = false;
@@ -2010,14 +1919,12 @@
     });
   });
 
-  // Hide / Show UI
   function toggleUI() {
     const hidden = uiOverlay.classList.toggle("ui-hidden");
     if (hidden) partTooltip.classList.remove("visible");
   }
   document.getElementById("btn-toggle-ui").addEventListener("click", toggleUI);
 
-  // Fullscreen
   function toggleFullscreen() {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen?.().catch(() => {});
@@ -2027,7 +1934,6 @@
   }
   document.getElementById("btn-fullscreen").addEventListener("click", toggleFullscreen);
 
-  // Shortcuts Modal
   function setShortcutsModal(open) {
     shortcutsModal.hidden = !open;
   }
@@ -2037,13 +1943,11 @@
     if (e.target === shortcutsModal) setShortcutsModal(false);
   });
 
-  // Blur clicked UI buttons so Space/Enter never re-triggers a focused button
   uiOverlay.addEventListener("click", (e) => {
     const btn = e.target.closest("button");
     if (btn) btn.blur();
   });
 
-  // Keyboard Shortcuts (canonical directional mapping for both e.code and e.key)
   const MOVE_KEY_MAP = {
     ArrowUp: "up",
     ArrowDown: "down",
@@ -2119,9 +2023,6 @@
     dpadSwipe.active = false;
   });
 
-  // =========================================================
-  // 14. Main Animation & Render Loop
-  // =========================================================
   let lastTime = performance.now();
   let wasManualMoving = false;
 
@@ -2129,14 +2030,12 @@
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
 
-    // 1. Continuous joint button holds & Q/E head rotation
     for (const action of activeHolds) {
       applyAction(action, dt);
     }
     if (activeKeys.has("KeyQ") || activeKeys.has("q")) applyAction("head-left", dt);
     if (activeKeys.has("KeyE") || activeKeys.has("e")) applyAction("head-right", dt);
 
-    // 2. Manual 4-way / 360-degree locomotion from WASD / Arrow Keys + Continuous D-Pad Swipe
     const moveUp = activeKeys.has("up");
     const moveDown = activeKeys.has("down");
     const moveLeft = activeKeys.has("left");
@@ -2191,7 +2090,7 @@
       const netDz = robotState.z - prevZ;
       const actualDist = Math.hypot(netDx, netDz);
       if (actualDist > 1e-4) {
-        // Blend facing smoothly toward actual glide path around trees/cars
+
         const glideYaw = Math.atan2(netDx, netDz);
         const inputYaw = Math.atan2(moveX, moveZ);
         const glideBlend = actualDist < moveSpeed * dt * 0.7 ? 0.65 : 0.0;
@@ -2203,7 +2102,7 @@
       currentSpeed = actualDist / Math.max(dt, 1e-4);
       isStriding = true;
     } else if (robotState.walking) {
-      // 3. Autonomous Full-Area Walk Exploration with Multi-Feeler Steering
+
       if (autoWalkState.pauseTimer > 0) {
         autoWalkState.pauseTimer -= dt;
         robotState.headYaw = Math.sin(autoWalkState.pauseTimer * 3.4) * 0.42;
@@ -2222,7 +2121,6 @@
           const goalYaw = Math.atan2(dx, dz);
           let bestYaw = goalYaw;
 
-          // Score candidate steering angles across short + medium lookaheads
           const offsets = [0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4, 2.0, -2.0];
           const nearBlocked = isCircleBlocked(
             robotState.x + Math.sin(goalYaw) * 0.9,
@@ -2278,7 +2176,6 @@
             dt
           );
 
-          // Fail-safe: advance waypoint if stuck against a wide building wall
           autoWalkState.stuckTimer += dt;
           if (autoWalkState.stuckTimer > 1.2) {
             const movedSince = Math.hypot(
@@ -2296,7 +2193,6 @@
       }
     }
 
-    // 4. Facing turn, curb ground elevation & biomechanical stride animation
     const yawDiff = shortestAngleDiff(robotState.facingYaw, robotState.targetFacingYaw);
     robotState.facingYaw += yawDiff * (1 - Math.exp(-11 * dt));
 
@@ -2346,7 +2242,6 @@
       }
     }
 
-    // 5. Smooth camera follow + orbit + swipe inertia + mouse parallax
     if (!isDragging && (Math.abs(cameraState.velYaw) > 0.001 || Math.abs(cameraState.velPitch) > 0.001)) {
       cameraState.targetYaw += cameraState.velYaw * dt;
       cameraState.targetPitch = clamp(cameraState.targetPitch + cameraState.velPitch * dt, 0.05, 1.15);
@@ -2364,7 +2259,6 @@
     cameraState.followX = dampTowards(cameraState.followX, robotState.x, 6.5, dt);
     cameraState.followZ = dampTowards(cameraState.followZ, robotState.z, 6.5, dt);
 
-    // Framing adjustment so robot sits cleanly above the Bottom Dock / Bottom Sheet
     const isPortrait = aspect < 0.85;
     const effectiveDist = cameraState.dist / Math.max(0.72, Math.min(1.0, aspect * 1.15));
     const targetY = (isPortrait ? 0.88 : 1.08) + robotState.groundY;
@@ -2386,11 +2280,9 @@
     const viewProj = mat4Multiply(proj, view);
     cameraState.currentViewProj = viewProj;
 
-    // Clear buffers
     gl.clearColor(FOG_COLOR[0], FOG_COLOR[1], FOG_COLOR[2], 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    // --- Pass 1: Sky Gradient ---
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.useProgram(skyProgram);
@@ -2400,7 +2292,6 @@
     gl.uniform1f(skyLoc.uSunOffset, Math.sin(effYaw));
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-    // --- Pass 2: Infinite Horizon Grid (snapped to 4-unit major grid intervals) ---
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.useProgram(gridProgram);
@@ -2417,7 +2308,6 @@
     gl.uniform3fv(gridLoc.uFogColor, FOG_COLOR);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-    // --- Pass 3: 3D Neighborhood Street & Robot ---
     gl.useProgram(meshProgram);
     gl.bindBuffer(gl.ARRAY_BUFFER, cubePosBuf);
     gl.enableVertexAttribArray(meshLoc.aPos);

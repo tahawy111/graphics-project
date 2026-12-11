@@ -4,33 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>3D Robot Simulation — WebGL</title>
-  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="style.css?v=9" />
 </head>
 <body>
   <canvas id="gl-canvas" aria-label="3D Robot Simulation Canvas"></canvas>
-
   <div id="ui-overlay" class="ui-overlay">
-    <!-- Top Bar -->
     <header class="top-bar">
-      <!-- Top-Left Status Chips -->
       <div class="top-left-chips ui-hideable">
         <div class="glass-chip brand-chip">
           <span class="brand-dot" aria-hidden="true"></span>
           <span class="chip-title">3D Robot Studio</span>
         </div>
-
         <div class="glass-chip status-chip" id="selected-chip" title="Click any robot part to select">
           <span class="chip-label">Selected:</span>
           <strong id="selected-part-label">None</strong>
         </div>
-
         <div class="glass-chip status-chip" id="walk-status-chip">
           <span class="walk-dot" id="walk-dot" aria-hidden="true"></span>
           <span id="walk-status-label">Idle</span>
         </div>
       </div>
-
-      <!-- Top-Right Utility Icons -->
       <div class="top-right-actions">
         <button type="button" class="icon-btn ui-hideable" id="btn-shortcuts" title="Keyboard & Mouse Shortcuts (?)" aria-label="Shortcuts">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -39,14 +32,12 @@
             <line x1="12" y1="17" x2="12.01" y2="17"></line>
           </svg>
         </button>
-
         <button type="button" class="icon-btn ui-hideable" id="btn-reset-camera" title="Reset Camera (R)" aria-label="Reset Camera">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
             <circle cx="12" cy="13" r="4"></circle>
           </svg>
         </button>
-
         <button type="button" class="icon-btn ui-hideable" id="btn-fullscreen" title="Toggle Fullscreen (F)" aria-label="Fullscreen">
           <svg class="icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="15 3 21 3 21 9"></polyline>
@@ -61,7 +52,6 @@
             <line x1="3" y1="21" x2="10" y2="14"></line>
           </svg>
         </button>
-
         <button type="button" class="icon-btn ui-toggle-btn" id="btn-toggle-ui" title="Hide/Show UI (H)" aria-label="Hide or Show UI">
           <svg class="icon-eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -75,8 +65,6 @@
         </button>
       </div>
     </header>
-
-    <!-- Collapsible Left Scaling Panel -->
     <aside class="scale-panel-wrap ui-hideable" id="scale-panel-wrap">
       <button type="button" class="scale-toggle-pill" id="btn-scale-toggle" aria-expanded="false" aria-controls="scale-panel-body">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -87,41 +75,33 @@
           <polyline points="9 18 15 12 9 6"></polyline>
         </svg>
       </button>
-
       <div class="scale-panel-body" id="scale-panel-body">
         <div class="scale-panel-header">
           <span>Part Scaling</span>
           <button type="button" class="mini-reset-btn" id="btn-reset-scale" title="Reset all scales to 1.0">Reset</button>
         </div>
-
         <label class="scale-row">
           <div class="scale-row-top"><span>Whole Robot</span><output id="val-scale-whole">1.00x</output></div>
           <input type="range" id="slider-scale-whole" min="0.6" max="1.5" step="0.05" value="1" />
         </label>
-
         <label class="scale-row">
           <div class="scale-row-top"><span>Head</span><output id="val-scale-head">1.00x</output></div>
           <input type="range" id="slider-scale-head" min="0.65" max="1.6" step="0.05" value="1" />
         </label>
-
         <label class="scale-row">
           <div class="scale-row-top"><span>Body</span><output id="val-scale-body">1.00x</output></div>
           <input type="range" id="slider-scale-body" min="0.7" max="1.5" step="0.05" value="1" />
         </label>
-
         <label class="scale-row">
           <div class="scale-row-top"><span>Arms</span><output id="val-scale-arms">1.00x</output></div>
           <input type="range" id="slider-scale-arms" min="0.65" max="1.6" step="0.05" value="1" />
         </label>
-
         <label class="scale-row">
           <div class="scale-row-top"><span>Legs</span><output id="val-scale-legs">1.00x</output></div>
           <input type="range" id="slider-scale-legs" min="0.7" max="1.5" step="0.05" value="1" />
         </label>
       </div>
     </aside>
-
-    <!-- Floating Cross D-Pad (Desktop & Mobile Landscape Bottom-Left) -->
     <div class="dpad-floating ui-hideable" aria-label="Robot Directional Pad">
       <div class="dpad">
         <button type="button" class="dpad-btn dpad-up" data-move="up" title="Move Forward (W / ↑)" aria-label="Move Forward">
@@ -153,15 +133,11 @@
         </button>
       </div>
     </div>
-
-    <!-- Bottom Floating Dock (Desktop) / Bottom Sheet (Mobile Portrait) / Side Rail (Mobile Landscape & Tablet) -->
     <nav class="control-dock ui-hideable" id="control-dock" aria-label="Robot Controls">
-      <!-- Mobile Portrait Bottom-Sheet Header (Hidden on Desktop) -->
       <div class="sheet-bar">
         <button type="button" class="sheet-handle-btn" id="btn-sheet-toggle" aria-label="Expand or collapse controls" aria-expanded="false">
           <span class="sheet-pill"></span>
         </button>
-
         <div class="sheet-tabs" role="tablist" aria-label="Control Categories">
           <button type="button" class="sheet-tab active" data-tab="move" role="tab" aria-selected="true">Move</button>
           <button type="button" class="sheet-tab" data-tab="head" role="tab" aria-selected="false">Head</button>
@@ -169,9 +145,7 @@
           <button type="button" class="sheet-tab" data-tab="legs" role="tab" aria-selected="false">Legs</button>
         </div>
       </div>
-
       <div class="dock-groups">
-        <!-- Head -->
         <div class="ctrl-group" data-tab-panel="head">
           <span class="ctrl-label">Head</span>
           <div class="ctrl-pair">
@@ -179,8 +153,6 @@
             <button type="button" class="ctrl-btn" data-action="head-right" title="Turn Head Right (E)" aria-label="Turn Head Right">▶</button>
           </div>
         </div>
-
-        <!-- Arms -->
         <div class="ctrl-group" data-tab-panel="arms">
           <div class="ctrl-label-row">
             <span class="ctrl-label">Arms</span>
@@ -194,8 +166,6 @@
             <button type="button" class="ctrl-btn" data-action="arm-down" title="Lower Arm" aria-label="Lower Arm">▼</button>
           </div>
         </div>
-
-        <!-- Elbows -->
         <div class="ctrl-group" data-tab-panel="arms">
           <div class="ctrl-label-row">
             <span class="ctrl-label">Elbows</span>
@@ -209,8 +179,6 @@
             <button type="button" class="ctrl-btn" data-action="elbow-down" title="Extend Elbow Down" aria-label="Extend Elbow Down">▼</button>
           </div>
         </div>
-
-        <!-- Legs -->
         <div class="ctrl-group" data-tab-panel="legs">
           <div class="ctrl-label-row">
             <span class="ctrl-label">Legs</span>
@@ -224,8 +192,6 @@
             <button type="button" class="ctrl-btn" data-action="leg-back" title="Swing Leg Back" aria-label="Swing Leg Back">▼</button>
           </div>
         </div>
-
-        <!-- Move (Shown inside Mobile Portrait Sheet Tab) -->
         <div class="ctrl-group dpad-group active-tab-panel" data-tab-panel="move">
           <div class="dpad dpad-compact">
             <button type="button" class="dpad-btn dpad-up" data-move="up" title="Move Forward (↑)" aria-label="Move Forward">
@@ -257,27 +223,19 @@
             </button>
           </div>
         </div>
-
         <div class="dock-divider" aria-hidden="true"></div>
-
-        <!-- Walk / Stop + Reset -->
         <div class="ctrl-actions">
           <button type="button" class="action-pill walk-btn" id="btn-walk-toggle" title="Toggle Auto-Walk (Space)">
             <span class="walk-btn-icon" aria-hidden="true">▶</span>
             <span id="btn-walk-text">Walk</span>
           </button>
-
           <button type="button" class="action-pill reset-btn" id="btn-reset-robot" title="Reset Robot Pose (Shift+R)">
             Reset
           </button>
         </div>
       </div>
     </nav>
-
-    <!-- Floating Part Picking Tooltip -->
     <div id="part-tooltip" class="part-tooltip" role="status" aria-live="polite"></div>
-
-    <!-- Shortcuts Modal -->
     <div id="shortcuts-modal" class="shortcuts-modal" hidden>
       <div class="shortcuts-card" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
         <div class="shortcuts-header">
@@ -299,7 +257,6 @@
       </div>
     </div>
   </div>
-
-  <script src="script.js?v=6"></script>
+  <script src="script.js?v=10"></script>
 </body>
 </html>

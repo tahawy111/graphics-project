@@ -35,7 +35,6 @@ body {
   -webkit-user-select: none;
 }
 
-/* Full-screen WebGL Canvas */
 #gl-canvas {
   position: fixed;
   inset: 0;
@@ -51,7 +50,6 @@ body {
   cursor: grabbing;
 }
 
-/* Overlay Layer — pointer-events: none so mouse/touch passes directly to canvas */
 .ui-overlay {
   position: fixed;
   inset: 0;
@@ -92,7 +90,6 @@ body {
   transition: opacity 0.22s ease, transform 0.22s ease, visibility 0.22s ease;
 }
 
-/* Top Bar */
 .top-bar {
   display: flex;
   align-items: flex-start;
@@ -227,7 +224,6 @@ body {
   display: block;
 }
 
-/* Collapsible Side Scaling Panel */
 .scale-panel-wrap {
   position: fixed;
   left: max(16px, env(safe-area-inset-left));
@@ -340,7 +336,6 @@ body {
   margin: 0;
 }
 
-/* Desktop Floating Bottom Dock */
 .control-dock {
   align-self: center;
   max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right));
@@ -512,7 +507,6 @@ body {
   border-color: rgba(220, 38, 38, 0.28);
 }
 
-/* Floating Part Picking Tooltip */
 .part-tooltip {
   position: fixed;
   left: 0;
@@ -536,7 +530,6 @@ body {
   opacity: 1;
 }
 
-/* Shortcuts Modal */
 .shortcuts-modal {
   position: fixed;
   inset: 0;
@@ -617,9 +610,6 @@ body {
   font-weight: 700;
 }
 
-/* =========================================================
-   Cross D-Pad Controller (Matches Reference Gamepad Cross)
-   ========================================================= */
 .dpad-floating {
   position: fixed;
   left: max(18px, env(safe-area-inset-left));
@@ -759,9 +749,6 @@ body {
   }
 }
 
-/* =========================================================
-   Mobile Portrait: Compact Bottom Sheet with Handle & Tabs
-   ========================================================= */
 @media (max-width: 767px) and (orientation: portrait) {
   .dpad-floating {
     display: none;
@@ -908,9 +895,6 @@ body {
   }
 }
 
-/* =========================================================
-   Mobile Landscape & Compact Tablet: Slim Right Side Rail
-   ========================================================= */
 @media (max-height: 560px) and (orientation: landscape),
        (min-width: 768px) and (max-width: 1040px) and (max-height: 700px) {
   .control-dock {
