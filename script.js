@@ -20,16 +20,20 @@
   }
 
   // =========================================================================
-  // 2. مكتبة رياضيات المصفوفات 4×4 والمتجهات (بترتيب الأعمدة Column-Major لـ WebGL)
+  // 2. مكتبة رياضيات المصفوفات 4×4 والمتجهات (Column-Major لـ WebGL)
   // =========================================================================
+  // في الجرافيكس 3D، أي تحريك أو تدوير أو تكبير لأي جسم بيتحسب بمصفوفة 4×4 (16 رقم).
+  // المصفوفة مخزنة في Array من 16 خانة (من index 0 لـ 15) بترتيب الأعمدة (Column-Major):
+  // العمود 0: [0, 1, 2, 3]  | العمود 1: [4, 5, 6, 7]
+  // العمود 2: [8, 9, 10, 11] | العمود 3 (الإزاحة X,Y,Z): [12, 13, 14, 15]
 
-  /** تنشئ أو تعيد ضبط مصفوفة 4×4 إلى مصفوفة الوحدة (Identity Matrix). */
+  /** تنشئ مصفوفة الوحدة (Identity Matrix): القطر الرئيسي = 1 والباقي = 0 (معناها "بدون أي تغيير"). */
   function mat4Identity(out = new Float32Array(16)) {
-    out.fill(0);
-    out[0] = 1;
-    out[5] = 1;
-    out[10] = 1;
-    out[15] = 1;
+    out.fill(0); // تصفير الـ 16 خانة
+    out[0] = 1;  // مقياس X = 1
+    out[5] = 1;  // مقياس Y = 1
+    out[10] = 1; // مقياس Z = 1
+    out[15] = 1; // معامل التجانس W = 1 (ضروري لحسابات الإسقاط 3D)
     return out;
   }
 
@@ -38,13 +42,15 @@
     return new Float32Array(m);
   }
 
-  /** تضرب مصفوفتين 4×4 بترتيب الأعمدة: out = a * b. */
+  /** تضرب مصفوفتين 4×4 (a × b) لدمج تحويلين معًا (مثلاً: تحريك ثم تدوير). */
   function mat4Multiply(a, b, out = new Float32Array(16)) {
+    // قراءة صفوف المصفوفة الأولى a
     const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3];
     const a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
     const a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11];
     const a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
 
+    // ضرب كل عمود من b في صفوف a لتكوين الناتج في out
     for (let i = 0; i < 4; i++) {
       const b0 = b[i * 4];
       const b1 = b[i * 4 + 1];
@@ -58,75 +64,81 @@
     return out;
   }
 
-  /** تضرب المصفوفة m في مصفوفة إزاحة/تحريك (Translation) بمقدار (x, y, z). */
+  /** تحرّك الجسم (Translation) بإزاحة (x يمين/يسار، y فوق/تحت، z قدام/ورا). */
   function mat4Translate(m, x, y, z) {
     const t = mat4Identity();
-    t[12] = x;
-    t[13] = y;
-    t[14] = z;
+    t[12] = x; // الخانة 12 مسؤولة عن الإزاحة على محور X
+    t[13] = y; // الخانة 13 مسؤولة عن الإزاحة على محور Y
+    t[14] = z; // الخانة 14 مسؤولة عن الإزاحة على محور Z
     return mat4Multiply(m, t);
   }
 
-  /** تضرب المصفوفة m في مصفوفة تكبير/تصغير (Scale) على المحاور الثلاثة (x, y, z). */
+  /** تغيّر حجم الجسم (Scale) بضرب أبعاده في (x للعرض، y للطول، z للعمق). */
   function mat4Scale(m, x, y, z) {
     const s = mat4Identity();
-    s[0] = x;
-    s[5] = y;
-    s[10] = z;
+    s[0] = x;  // الخانة 0: معامل التكبير في اتجاه X
+    s[5] = y;  // الخانة 5: معامل التكبير في اتجاه Y
+    s[10] = z; // الخانة 10: معامل التكبير في اتجاه Z
     return mat4Multiply(m, s);
   }
 
-  /** تضرب المصفوفة m في مصفوفة دوران حول محور X (بالراديان). */
+  /** تدوّر الجسم حول محور X (يميل للأمام/الخلف مثل حركة الذراع والساق) بزاوية rad بالراديان. */
   function mat4RotateX(m, rad) {
     const c = Math.cos(rad);
     const s = Math.sin(rad);
     const r = mat4Identity();
-    r[5] = c;
-    r[6] = s;
-    r[9] = -s;
-    r[10] = c;
+    r[5] = c;   r[9] = -s; // تدوير إحداثيات Y و Z
+    r[6] = s;   r[10] = c;
     return mat4Multiply(m, r);
   }
 
-  /** تضرب المصفوفة m في مصفوفة دوران حول محور Y (بالراديان). */
+  /** تدوّر الجسم حول محور Y (يلف يمين/يسار مثل التفات الرأس أو اتجاه الروبوت) بزاوية rad. */
   function mat4RotateY(m, rad) {
     const c = Math.cos(rad);
     const s = Math.sin(rad);
     const r = mat4Identity();
-    r[0] = c;
-    r[2] = -s;
-    r[8] = s;
-    r[10] = c;
+    r[0] = c;   r[8] = s;  // تدوير إحداثيات X و Z
+    r[2] = -s;  r[10] = c;
     return mat4Multiply(m, r);
   }
 
-  /** تضرب المصفوفة m في مصفوفة دوران حول محور Z (بالراديان). */
+  /** تدوّر الجسم حول محور Z (يميل جانبيًا مثل البندول) بزاوية rad. */
   function mat4RotateZ(m, rad) {
     const c = Math.cos(rad);
     const s = Math.sin(rad);
     const r = mat4Identity();
-    r[0] = c;
-    r[1] = s;
-    r[4] = -s;
-    r[5] = c;
+    r[0] = c;   r[4] = -s; // تدوير إحداثيات X و Y
+    r[1] = s;   r[5] = c;
     return mat4Multiply(m, r);
   }
 
-  /** تبني مصفوفة الإسقاط المنظوري (Perspective) بناءً على مجال الرؤية ونسبة العرض والارتفاع وحدود العمق. */
+  /**
+   * مصفوفة الإسقاط المنظوري (Perspective): تحوّل العالم 3D إلى شاشة 2D بحيث الأجسام البعيدة تبدو أصغر.
+   * - fovRad: زاوية فتحة الكاميرا الرأسية بالراديان (كلما زادت اتسعت الرؤية).
+   * - aspect: نسبة عرض الشاشة إلى ارتفاعها (Width / Height) لمنع مطّ الصورة.
+   * - near: أقرب مسافة تراها الكاميرا (0.1 متر).
+   * - far: أبعد مسافة تراها الكاميرا (160 متر).
+   */
   function mat4Perspective(fovRad, aspect, near, far) {
-    const f = 1.0 / Math.tan(fovRad / 2);
+    const f = 1.0 / Math.tan(fovRad / 2); // البعد البؤري للكاميرا
     const nf = 1 / (near - far);
     const out = new Float32Array(16);
-    out[0] = f / aspect;
-    out[5] = f;
-    out[10] = (far + near) * nf;
-    out[11] = -1;
-    out[14] = 2 * far * near * nf;
+    out[0] = f / aspect;                  // تحجيم أفقي حسب نسبة الشاشة
+    out[5] = f;                           // تحجيم رأسي حسب زاوية الرؤية
+    out[10] = (far + near) * nf;          // تحويل عمق Z لنطاق WebGL [-1, 1]
+    out[11] = -1;                         // ينسخ -Z إلى W للقسمة المنظورية (كلما زاد البعد صغر الحجم)
+    out[14] = 2 * far * near * nf;        // إزاحة العمق بين near و far
     return out;
   }
 
-  /** تبني مصفوفة الكاميرا (View Matrix) التي تنظر من موضع العين `eye` نحو الهدف `target`. */
+  /**
+   * مصفوفة الكاميرا (View Matrix): تحرك العالم كله عكس مكان الكاميرا كأن الكاميرا هي مركز الكون.
+   * - eye: مكان الكاميرا [x, y, z].
+   * - target: النقطة التي تنظر إليها الكاميرا [x, y, z].
+   * - up: اتجاه "الأعلى" للكاميرا، عادةً [0, 1, 0] (محور Y).
+   */
   function mat4LookAt(eye, target, up) {
+    // 1) حساب متجه Z (المحور الخلفي للكاميرا = من الهدف إلى الكاميرا) ثم توحيده (طوله = 1)
     let zx = eye[0] - target[0];
     let zy = eye[1] - target[1];
     let zz = eye[2] - target[2];
@@ -135,6 +147,7 @@
     zy /= len;
     zz /= len;
 
+    // 2) حساب متجه X (يمين الكاميرا) بالضرب الاتجاهي (Cross Product) بين up و Z
     let xx = up[1] * zz - up[2] * zy;
     let xy = up[2] * zx - up[0] * zz;
     let xz = up[0] * zy - up[1] * zx;
@@ -143,10 +156,12 @@
     xy /= len;
     xz /= len;
 
+    // 3) حساب متجه Y (أعلى الكاميرا الحقيقي) بالضرب الاتجاهي بين Z و X
     const yx = zy * xz - zz * xy;
     const yy = zz * xx - zx * xz;
     const yz = zx * xy - zy * xx;
 
+    // 4) تجميع محاور الدوران + إزاحة الكاميرا السالبة في المصفوفة
     const out = new Float32Array(16);
     out[0] = xx; out[4] = xy; out[8]  = xz; out[12] = -(xx * eye[0] + xy * eye[1] + xz * eye[2]);
     out[1] = yx; out[5] = yy; out[9]  = yz; out[13] = -(yx * eye[0] + yy * eye[1] + yz * eye[2]);
@@ -242,33 +257,36 @@
   }
 
   // برنامج رسم السماء: يرسم مربعًا يملأ الشاشة عند عمق 0.999 بتدرج لوني عمودي للسماء مع وهج شمس خفيف.
+  // ملاحظة للمبتدئين: الـ Vertex Shader يحدد مكان النقاط على الشاشة، والـ Fragment Shader يحدد لون كل بكسل.
   const skyProgram = createProgram(
     `
-    attribute vec2 aPos;
-    varying vec2 vUv;
+    attribute vec2 aPos; // إحداثيات الزاوية على الشاشة من -1 إلى +1
+    varying vec2 vUv;    // إحداثيات من 0 إلى 1 تُمرّر للـ Fragment Shader
     void main() {
-      vUv = aPos * 0.5 + 0.5;
-      gl_Position = vec4(aPos, 0.999, 1.0);
+      vUv = aPos * 0.5 + 0.5;          // تحويل النطاق [-1, 1] إلى [0, 1]
+      gl_Position = vec4(aPos, 0.999, 1.0); // عمق 0.999 يجعل السماء في أقصى الخلفية
     }
     `,
     `
     precision mediump float;
     varying vec2 vUv;
-    uniform float uSunOffset;
+    uniform float uSunOffset; // إزاحة أفقية للشمس حسب دوران الكاميرا
     void main() {
-      float h = clamp(vUv.y, 0.0, 1.0);
-      vec3 horizonCol = vec3(0.91, 0.96, 1.00);
-      vec3 midSkyCol  = vec3(0.73, 0.88, 0.99);
-      vec3 zenithCol  = vec3(0.49, 0.77, 0.98);
+      float h = clamp(vUv.y, 0.0, 1.0); // الارتفاع الرأسي من 0 (أسفل) إلى 1 (أعلى)
+      vec3 horizonCol = vec3(0.91, 0.96, 1.00); // لون الأفق (أبيض مزرق فاتح جدًا)
+      vec3 midSkyCol  = vec3(0.73, 0.88, 0.99); // لون منتصف السماء (سماوي ناعم)
+      vec3 zenithCol  = vec3(0.49, 0.77, 0.98); // لون قمة السماء (أزرق سماوي أغمق)
 
+      // مزج تدريجي ناعم بين الألوان الثلاثة حسب الارتفاع h
       vec3 col = mix(horizonCol, midSkyCol, smoothstep(0.0, 0.45, h));
       col = mix(col, zenithCol, smoothstep(0.35, 1.0, h));
 
+      // رسم قرص وهج الشمس عند (0.72، 0.78) مع مطّ بسيط (1.4) ليعادل نسبة الشاشة
       vec2 sunPos = vec2(0.72 + uSunOffset * 0.12, 0.78);
       float sunDist = length((vUv - sunPos) * vec2(1.4, 1.0));
-      col += vec3(1.0, 0.96, 0.85) * exp(-sunDist * 4.5) * 0.25;
+      col += vec3(1.0, 0.96, 0.85) * exp(-sunDist * 4.5) * 0.25; // توهج أسي ناعم بقوة 25%
 
-      gl_FragColor = vec4(col, 1.0);
+      gl_FragColor = vec4(col, 1.0); // اللون النهائي للبكسل (شفافية 1.0 = معتم تمامًا)
     }
     `
   );
@@ -277,8 +295,8 @@
   const gridProgram = createProgram(
     `
     attribute vec3 aPos;
-    uniform mat4 uViewProj;
-    uniform vec2 uGridOrigin;
+    uniform mat4 uViewProj;  // مصفوفة الكاميرا × الإسقاط لتحويل العالم إلى شاشة
+    uniform vec2 uGridOrigin; // مركز الشبكة المثبت بمضاعفات 4م حول الكاميرا لتبدو لا نهائية
     varying vec3 vWorldPos;
     void main() {
       vec3 worldPos = vec3(aPos.x + uGridOrigin.x, aPos.y, aPos.z + uGridOrigin.y);
@@ -289,27 +307,31 @@
     `
     precision mediump float;
     varying vec3 vWorldPos;
-    uniform vec3 uCamPos;
-    uniform vec3 uFogColor;
+    uniform vec3 uCamPos;   // موضع الكاميرا لحساب المسافة والضباب
+    uniform vec3 uFogColor; // لون الضباب البعيد
 
     void main() {
-      float dist = length(vWorldPos.xz - uCamPos.xz);
+      float dist = length(vWorldPos.xz - uCamPos.xz); // المسافة الأفقية عن الكاميرا
 
+      // عرض تنعيم الخطوط يزيد مع المسافة (0.02 + 0.0032 * dist) لمنع تكسّر الخطوط البعيدة
       float aaWidth = 0.02 + dist * 0.0032;
 
+      // خطوط فرعية كل 1 متر (fract تأخذ الجزء العشري لتكرار الشبكة)
       vec2 minorCoord = abs(fract(vWorldPos.xz - 0.5) - 0.5);
       float minorLine = 1.0 - smoothstep(0.0, aaWidth, min(minorCoord.x, minorCoord.y));
 
+      // خطوط رئيسية كل 4 أمتار (0.25 = 1/4)
       vec2 majorCoord = abs(fract(vWorldPos.xz * 0.25 - 0.5) - 0.5) * 4.0;
       float majorLine = 1.0 - smoothstep(0.0, aaWidth * 1.4, min(majorCoord.x, majorCoord.y));
 
-      vec3 baseGround = vec3(0.920, 0.948, 0.975);
-      vec3 minorCol   = vec3(0.750, 0.825, 0.915);
-      vec3 majorCol   = vec3(0.560, 0.680, 0.840);
+      vec3 baseGround = vec3(0.920, 0.948, 0.975); // لون أرضية الشبكة الفاتح
+      vec3 minorCol   = vec3(0.750, 0.825, 0.915); // لون الخطوط الفرعية (1م)
+      vec3 majorCol   = vec3(0.560, 0.680, 0.840); // لون الخطوط الرئيسية (4م)
 
-      vec3 col = mix(baseGround, minorCol, minorLine * 0.70);
-      col = mix(col, majorCol, majorLine * 0.85);
+      vec3 col = mix(baseGround, minorCol, minorLine * 0.70); // دمج الخطوط الفرعية بنسبة 70%
+      col = mix(col, majorCol, majorLine * 0.85);             // دمج الخطوط الرئيسية بنسبة 85%
 
+      // ضباب يبدأ من مسافة 14 متر ويكتمل عند 72 متر لدمج الأرضية مع الأفق
       float fogFactor = smoothstep(14.0, 72.0, dist);
       col = mix(col, uFogColor, fogFactor);
 
@@ -321,10 +343,10 @@
   // البرنامج الرئيسي لرسم المجسمات: يرسم كل المكعبات (أجزاء الروبوت، المباني، العناصر، وظل الروبوت الناعم).
   const meshProgram = createProgram(
     `
-    attribute vec3 aPos;
-    attribute vec3 aNormal;
-    uniform mat4 uModel;
-    uniform mat4 uViewProj;
+    attribute vec3 aPos;    // موضع النقطة في المكعب القياسي [-0.5, 0.5]
+    attribute vec3 aNormal; // الاتجاه العمودي للسطح لحساب الإضاءة
+    uniform mat4 uModel;    // مصفوفة المجسم (مكانه وحجمه ودورانه في العالم)
+    uniform mat4 uViewProj; // مصفوفة الكاميرا × الإسقاط
     varying vec3 vNormal;
     varying vec3 vWorldPos;
     varying vec3 vLocalPos;
@@ -332,7 +354,7 @@
       vec4 world = uModel * vec4(aPos, 1.0);
       vWorldPos = world.xyz;
       vLocalPos = aPos;
-      vNormal = mat3(uModel) * aNormal;
+      vNormal = mat3(uModel) * aNormal; // تدوير المتجه العمودي مع دوران المجسم
       gl_Position = uViewProj * world;
     }
     `,
@@ -341,39 +363,41 @@
     varying vec3 vNormal;
     varying vec3 vWorldPos;
     varying vec3 vLocalPos;
-    uniform vec3 uColor;
-    uniform float uHighlight;
-    uniform float uEmissive;
-    uniform float uAlpha;
-    uniform float uUnlit;
+    uniform vec3 uColor;      // اللون الأساسي للقطعة (RGB)
+    uniform float uHighlight; // نسبة التمييز الأزرق عند تحديد الجزء أو الوقوف عليه بالماوس
+    uniform float uEmissive;  // قوة التوهج الذاتي (مثل العيون المضيئة والمصابيح)
+    uniform float uAlpha;     // الشفافية (1.0 = معتم، أقل من 1 = شفاف مثل الظل)
+    uniform float uUnlit;     // 1.0 = وضع الظل الدائري بدون إضاءة، 0.0 = إضاءة كاملة
     uniform vec3 uCamPos;
     uniform vec3 uFogColor;
 
     void main() {
       // وضع خاص بدون إضاءة (Unlit) يُستخدم لرسم ظل دائري ناعم متلاشي تحت الروبوت
       if (uUnlit > 0.5) {
-        float r = length(vLocalPos.xz * 2.0);
-        float blur = exp(-r * r * 3.0) * smoothstep(1.0, 0.18, r);
+        float r = length(vLocalPos.xz * 2.0); // المسافة من المركز (0 بالمنتصف، 1 عند الحافة)
+        float blur = exp(-r * r * 3.0) * smoothstep(1.0, 0.18, r); // تلاشي ناعم للظل نحو الحواف
         gl_FragColor = vec4(uColor, uAlpha * blur);
         return;
       }
 
       // نموذج الإضاءة: إضاءة محيطية نصف كروية + إضاءة منتشرة (Diffuse) + لمعة (Specular) + إضاءة حواف (Fresnel Rim)
-      vec3 N = normalize(vNormal);
-      vec3 L = normalize(vec3(0.55, 0.95, 0.65));
-      vec3 V = normalize(uCamPos - vWorldPos);
-      vec3 H = normalize(L + V);
+      vec3 N = normalize(vNormal);                          // العمودي على السطح (طوله = 1)
+      vec3 L = normalize(vec3(0.55, 0.95, 0.65));           // اتجاه ضوء الشمس (أعلى اليمين والأمام)
+      vec3 V = normalize(uCamPos - vWorldPos);              // اتجاه النظر من السطح نحو الكاميرا
+      vec3 H = normalize(L + V);                            // متجه منتصف المسافة لحساب اللمعة
 
-      float hemi = N.y * 0.5 + 0.5;
-      vec3 ambient = mix(vec3(0.52, 0.54, 0.58), vec3(0.66, 0.72, 0.79), hemi);
-      float diff = max(dot(N, L), 0.0) * 0.46;
-      float spec = pow(max(dot(N, H), 0.0), 32.0) * 0.07;
-      float rim  = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.08;
+      float hemi = N.y * 0.5 + 0.5;                         // 1 للأسطح المواجهة للسماء، 0 للأسطح المواجهة للأرض
+      vec3 ambient = mix(vec3(0.52, 0.54, 0.58), vec3(0.66, 0.72, 0.79), hemi); // ظل بارد تحت وإضاءة أفتح فوق
+      float diff = max(dot(N, L), 0.0) * 0.46;              // شدة الضوء المباشر (بحد أقصى 46%)
+      float spec = pow(max(dot(N, H), 0.0), 32.0) * 0.07;   // لمعة سطحية مركزة (الأس 32 يحدد حدة اللمعة)
+      float rim  = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.08; // إضاءة خفيفة على الحواف الجانبية (8%)
 
+      // جمع الإضاءة الأساسية + اللمعة الذهبية الخفيفة + إضاءة الحواف السماوية
       vec3 lit = uColor * (ambient + diff) + vec3(1.0, 0.98, 0.92) * spec + vec3(0.85, 0.93, 1.0) * rim;
-      lit += uColor * uEmissive;
-      lit = mix(lit, vec3(0.32, 0.68, 1.0), uHighlight);
+      lit += uColor * uEmissive;                            // إضافة التوهج الذاتي للأجزاء المضيئة
+      lit = mix(lit, vec3(0.32, 0.68, 1.0), uHighlight);    // مزج لون التحديد الأزرق إذا كان الجزء محددًا
 
+      // ضباب المسافة يبدأ من 20م ويكتمل عند 82م
       float dist = length(vWorldPos - uCamPos);
       float fogFactor = smoothstep(20.0, 82.0, dist);
       vec3 finalCol = mix(lit, uFogColor, fogFactor);
@@ -386,8 +410,9 @@
   // =========================================================================
   // 4. مخازن الهندسة الثابتة (Buffers: السماء، الشبكة، المكعب القياسي)
   // =========================================================================
+  // في WebGL، البيانات تُرفع مرة واحدة لذاكرة كرت الشاشة (GPU) في Buffers لتُستخدم بسرعة كل إطار.
 
-  // مربع ثنائي الأبعاد يغطي الشاشة بالكامل [-1, 1] لرسم السماء
+  // مربع ثنائي الأبعاد (مثلثان = 6 نقاط) يغطي الشاشة بالكامل من -1 إلى +1 لرسم السماء
   const skyBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf);
   gl.bufferData(
@@ -396,7 +421,7 @@
     gl.STATIC_DRAW
   );
 
-  // مستوى أرضي أفقي واسع يتمركز حول (0,0,0) وتُزاح إحداثياته في الـ Shader عبر uGridOrigin
+  // مستوى أرضي أفقي مساحته 280×280 متر (-140 إلى +140) يتمركز حول (0,0,0) وتُزاح إحداثياته في الـ Shader عبر uGridOrigin
   const GRID_EXTENT = 140;
   const gridBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
@@ -413,40 +438,41 @@
     gl.STATIC_DRAW
   );
 
-  // 24 رأسًا (4 لكل وجه حتى يحصل كل وجه على عمودي مستقل) لمكعب وحدة 1×1×1 عند نقطة الأصل
+  // 24 رأسًا (4 زوايا × 6 أوجه) لمكعب وحدة طول ضلعه 1 (من -0.5 إلى +0.5) عند نقطة الأصل.
+  // نكرر النقاط لكل وجه حتى يحصل كل وجه على اتجاه عمودي (Normal) حاد ومستقل للإضاءة.
   const cubePositions = new Float32Array([
-
+    // الوجه الأمامي (+Z)
     -0.5, -0.5,  0.5,   0.5, -0.5,  0.5,   0.5,  0.5,  0.5,  -0.5,  0.5,  0.5,
-
+    // الوجه الخلفي (-Z)
      0.5, -0.5, -0.5,  -0.5, -0.5, -0.5,  -0.5,  0.5, -0.5,   0.5,  0.5, -0.5,
-
+    // الوجه العلوي (+Y)
     -0.5,  0.5,  0.5,   0.5,  0.5,  0.5,   0.5,  0.5, -0.5,  -0.5,  0.5, -0.5,
-
+    // الوجه السفلي (-Y)
     -0.5, -0.5, -0.5,   0.5, -0.5, -0.5,   0.5, -0.5,  0.5,  -0.5, -0.5,  0.5,
-
+    // الوجه الأيمن (+X)
      0.5, -0.5,  0.5,   0.5, -0.5, -0.5,   0.5,  0.5, -0.5,   0.5,  0.5,  0.5,
-
+    // الوجه الأيسر (-X)
     -0.5, -0.5, -0.5,  -0.5, -0.5,  0.5,  -0.5,  0.5,  0.5,  -0.5,  0.5, -0.5,
   ]);
 
-  // المتجهات العمودية (Normals) لكل وجه من أوجه المكعب الستة لحساب الإضاءة
+  // المتجهات العمودية (Normals) لكل وجه من أوجه المكعب الستة (طول كل متجه = 1 في اتجاه الوجه)
   const cubeNormals = new Float32Array([
-     0,  0,  1,   0,  0,  1,   0,  0,  1,   0,  0,  1,
-     0,  0, -1,   0,  0, -1,   0,  0, -1,   0,  0, -1,
-     0,  1,  0,   0,  1,  0,   0,  1,  0,   0,  1,  0,
-     0, -1,  0,   0, -1,  0,   0, -1,  0,   0, -1,  0,
-     1,  0,  0,   1,  0,  0,   1,  0,  0,   1,  0,  0,
-    -1,  0,  0,  -1,  0,  0,  -1,  0,  0,  -1,  0,  0,
+     0,  0,  1,   0,  0,  1,   0,  0,  1,   0,  0,  1, // أمام (+Z)
+     0,  0, -1,   0,  0, -1,   0,  0, -1,   0,  0, -1, // خلف (-Z)
+     0,  1,  0,   0,  1,  0,   0,  1,  0,   0,  1,  0, // أعلى (+Y)
+     0, -1,  0,   0, -1,  0,   0, -1,  0,   0, -1,  0, // أسفل (-Y)
+     1,  0,  0,   1,  0,  0,   1,  0,  0,   1,  0,  0, // يمين (+X)
+    -1,  0,  0,  -1,  0,  0,  -1,  0,  0,  -1,  0,  0, // يسار (-X)
   ]);
 
-  // 36 فهرسًا (مثلثان لكل وجه × 6 أوجه)
+  // 36 فهرسًا: كل وجه مربع يُقسم إلى مثلثين (3 نقاط × 2 مثلث × 6 أوجه = 36)
   const cubeIndices = new Uint16Array([
-     0,  1,  2,   0,  2,  3,
-     4,  5,  6,   4,  6,  7,
-     8,  9, 10,   8, 10, 11,
-    12, 13, 14,  12, 14, 15,
-    16, 17, 18,  16, 18, 19,
-    20, 21, 22,  20, 22, 23,
+     0,  1,  2,   0,  2,  3, // الوجه 0
+     4,  5,  6,   4,  6,  7, // الوجه 1
+     8,  9, 10,   8, 10, 11, // الوجه 2
+    12, 13, 14,  12, 14, 15, // الوجه 3
+    16, 17, 18,  16, 18, 19, // الوجه 4
+    20, 21, 22,  20, 22, 23, // الوجه 5
   ]);
 
   const cubePosBuf = gl.createBuffer();
@@ -492,36 +518,36 @@
   // =========================================================================
   // 5. حالة المحاكاة (وضعية الروبوت، الكاميرا، التحديد، والمدخلات النشطة)
   // =========================================================================
-  const FOG_COLOR = [0.91, 0.96, 1.0];
+  const FOG_COLOR = [0.91, 0.96, 1.0]; // لون الضباب المطابق لأفق السماء (RGB)
 
   // موقع الروبوت وزوايا مفاصله (بالراديان) وحالة المشي ونسب تكبير كل مجموعة أجزاء
   const robotState = {
-    x: 0,
-    z: 0,
-    groundY: 0,
-    facingYaw: 0,
-    targetFacingYaw: 0,
-    headYaw: 0,
-    torsoTwist: 0,
-    torsoLean: 0,
-    rightArmAngle: 0,
-    leftArmAngle: 0,
-    rightElbowAngle: -0.18,
-    leftElbowAngle: -0.18,
-    rightLegAngle: 0,
-    leftLegAngle: 0,
-    rightKneeAngle: 0,
-    leftKneeAngle: 0,
-    walking: false,
-    returningToIdle: false,
-    walkPhase: 0,
-    bobY: 0,
+    x: 0,                  // موقع الروبوت أفقيًا (شرق/غرب)
+    z: 0,                  // موقع الروبوت عمقيًا (أمام/خلف)
+    groundY: 0,            // ارتفاع الأرض الحالية تحت الروبوت (0 للطريق، 0.12 للرصيف...)
+    facingYaw: 0,          // زاوية اتجاه جسم الروبوت الحالية (0 = ينظر لـ +Z)
+    targetFacingYaw: 0,    // الزاوية المستهدفة التي يلتف إليها الروبوت بسلاسة
+    headYaw: 0,            // زاوية التفات الرأس يمينًا/يسارًا
+    torsoTwist: 0,         // التواء الجذع أثناء المشي
+    torsoLean: 0,          // ميل الجذع للأمام أثناء المشي
+    rightArmAngle: 0,      // زاوية الكتف الأيمن
+    leftArmAngle: 0,       // زاوية الكتف الأيسر
+    rightElbowAngle: -0.18,// انحناء المرفق الأيمن الافتراضي (-0.18 راديان ≈ -10 درجات للراحة)
+    leftElbowAngle: -0.18, // انحناء المرفق الأيسر الافتراضي
+    rightLegAngle: 0,      // زاوية الفخذ الأيمن
+    leftLegAngle: 0,       // زاوية الفخذ الأيسر
+    rightKneeAngle: 0,     // زاوية ثني الركبة اليمنى
+    leftKneeAngle: 0,      // زاوية ثني الركبة اليسرى
+    walking: false,        // هل وضع المشي التلقائي مفعل؟
+    returningToIdle: false,// هل الروبوت يعود تدريجيًا لوضع الوقوف الطبيعي؟
+    walkPhase: 0,          // عداد طور دورة المشي (يزيد مع الحركة لتوليد موجات sin/cos)
+    bobY: 0,               // ارتفاع الارتداد الرأسي البسيط للجسم أثناء الخطوة
     scale: {
-      whole: 1.0,
-      head: 1.0,
-      body: 1.0,
-      arms: 1.0,
-      legs: 1.0,
+      whole: 1.0,          // مقياس الروبوت بالكامل (1.0 = الحجم الطبيعي)
+      head: 1.0,           // مقياس الرأس
+      body: 1.0,           // مقياس الجذع
+      arms: 1.0,           // مقياس الذراعين
+      legs: 1.0,           // مقياس الساقين
     },
   };
 
@@ -534,22 +560,22 @@
 
   // حالة الكاميرا المدارية (Spherical Orbit) مع التخميد السلس والقصور الذاتي وتتبع الروبوت وتأثير Parallax
   const cameraState = {
-    yaw: 0.24,
-    pitch: 0.19,
-    dist: 8.2,
-    targetYaw: 0.24,
-    targetPitch: 0.19,
-    targetDist: 8.2,
-    velYaw: 0,
-    velPitch: 0,
-    followX: 0,
-    followZ: 0,
-    parallaxYaw: 0,
-    parallaxPitch: 0,
+    yaw: 0.24,             // زاوية دوران الكاميرا حول الروبوت أفقيًا (بالراديان ≈ 13.7°)
+    pitch: 0.19,           // زاوية ارتفاع الكاميرا عن الأرض (بالراديان ≈ 10.9°)
+    dist: 8.2,             // المسافة بين الكاميرا والروبوت (8.2 متر)
+    targetYaw: 0.24,       // الزاوية الأفقية المستهدفة (تتبعها الكاميرا بنعومة)
+    targetPitch: 0.19,     // زاوية الارتفاع المستهدفة
+    targetDist: 8.2,       // المسافة المستهدفة (تتغير بالسكرول أو القرص بإصبعين، بين 4.5 و 15.5)
+    velYaw: 0,             // سرعة القصور الذاتي الأفقية بعد إفلات الماوس
+    velPitch: 0,           // سرعة القصور الذاتي الرأسية
+    followX: 0,            // إحداثي X الذي تتبعه الكاميرا بسلاسة خلف الروبوت
+    followZ: 0,            // إحداثي Z الذي تتبعه الكاميرا
+    parallaxYaw: 0,        // إزاحة أفقية خفيفة مع حركة الماوس
+    parallaxPitch: 0,      // إزاحة رأسية خفيفة مع حركة الماوس
     targetParallaxYaw: 0,
     targetParallaxPitch: 0,
-    currentEye: [0, 2, 8],
-    currentViewProj: mat4Identity(),
+    currentEye: [0, 2, 8], // الموضع الفعلي لعين الكاميرا في الإطار الحالي
+    currentViewProj: mat4Identity(), // مصفوفة الكاميرا × الإسقاط الحالية (تُستخدم في الـ Raycasting)
   };
 
   // تخزين الجزء المُمرر عليه بالماوس أو المحدد بالنقر، بالإضافة لمصفوفات العكس لاختبار التصادم مع الشعاع
@@ -969,7 +995,7 @@
     }
   }
 
-  /** تُرجع نسبة التمييز الأزرق للجزء (أقوى عند التحديد وأخف عند تمرير الماوس). */
+  /** تُرجع نسبة التمييز الأزرق للجزء (0.36 عند التحديد بالنقر، 0.20 عند تمرير الماوس، 0.0 في الوضع العادي). */
   function partHighlight(partId) {
     if (pickState.selectedId === partId) return 0.36;
     if (pickState.hoveredId === partId) return 0.20;
@@ -1006,6 +1032,7 @@
     root = mat4Scale(root, sWhole, sWhole, sWhole);
 
     // حساب ارتفاع الحوض من أطوال أجزاء الساق حتى تبقى القدمان ملامستين للأرض دائمًا
+    // الفخذ 0.42م + الساق 0.40م + القدم 0.14م + خلوص مفصل 0.06م = 1.02م إجمالي ارتفاع الحوض
     const thighLen = 0.42 * sLegs;
     const shinLen  = 0.40 * sLegs;
     const footH    = 0.14 * sLegs;
@@ -1176,20 +1203,21 @@
 
   /** ترسم ظلًا دائريًا ناعمًا غير مضاء وشفافًا مباشرة أسفل الروبوت. */
   function drawRobotShadow() {
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    gl.depthMask(false);
+    gl.enable(gl.BLEND);                                // تفعيل مزج الشفافية (Alpha Blending)
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); // معادلة الشفافية القياسية
+    gl.depthMask(false);                                // عدم كتابة الظل في مخزن العمق حتى لا يقطع الأرضية
 
     const sWhole = robotState.scale.whole;
+    // كلما ارتفع الروبوت أثناء الخطوة (bobY) يصغر الظل قليلًا (بحد أقصى 22%) ليزيد الإحساس بالواقعية
     const shrink = 1.0 - Math.min(0.22, robotState.bobY * 1.1);
     let m = mat4Identity();
-    m = mat4Translate(m, robotState.x, robotState.groundY + 0.030, robotState.z);
+    m = mat4Translate(m, robotState.x, robotState.groundY + 0.030, robotState.z); // 0.030م فوق الأرض لمنع تداخل الأسطح (Z-fighting)
     m = mat4RotateY(m, robotState.facingYaw);
-    m = mat4Scale(m, 1.90 * sWhole * shrink, 0.002, 1.35 * sWhole * shrink);
-    drawMeshBox(m, COL_ROBOT_SHADOW, { alpha: 0.28, unlit: 1.0 });
+    m = mat4Scale(m, 1.90 * sWhole * shrink, 0.002, 1.35 * sWhole * shrink); // قرص بيضاوي مسطح (عرض 1.9م، سمك 0.002م، عمق 1.35م)
+    drawMeshBox(m, COL_ROBOT_SHADOW, { alpha: 0.28, unlit: 1.0 }); // شفافية 28% وبدون إضاءة
 
-    gl.depthMask(true);
-    gl.disable(gl.BLEND);
+    gl.depthMask(true);  // إعادة تفعيل الكتابة في مخزن العمق
+    gl.disable(gl.BLEND); // إيقاف الشفافية لبقية الأجسام المعتمة
   }
 
   // =========================================================================
@@ -1235,23 +1263,27 @@
   /** تحوّل إحداثيات النقر ثنائية الأبعاد إلى شعاع ثلاثي الأبعاد في الفضاء العالمي { origin, dir }. */
   function rayFromClient(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
+    // تحويل إحداثيات الماوس بالبكسل إلى إحداثيات شاشة معيارية (NDC) من -1 إلى +1
     const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
-    const ndcY = 1 - ((clientY - rect.top) / rect.height) * 2;
+    const ndcY = 1 - ((clientY - rect.top) / rect.height) * 2; // عكس Y لأن المتصفح يبدأ من أعلى وWebGL من أسفل
 
+    // عكس مصفوفة الكاميرا × الإسقاط للرجوع من الشاشة 2D إلى العالم 3D
     const invVP = mat4Invert(cameraState.currentViewProj);
     if (!invVP) return null;
 
+    // أخذ نقطتين: واحدة عند أقصى قرب (-1) وأخرى عند أقصى بعد (+1) على نفس خط النظر
     const pNear = transformVec4(invVP, [ndcX, ndcY, -1, 1]);
     const pFar  = transformVec4(invVP, [ndcX, ndcY,  1, 1]);
     if (Math.abs(pNear[3]) < 1e-6 || Math.abs(pFar[3]) < 1e-6) return null;
 
+    // القسمة على W (Perspective Divide) للحصول على الإحداثيات الحقيقية في العالم 3D
     const origin = [pNear[0] / pNear[3], pNear[1] / pNear[3], pNear[2] / pNear[3]];
     const farPt  = [pFar[0] / pFar[3], pFar[1] / pFar[3], pFar[2] / pFar[3]];
     const dir = [farPt[0] - origin[0], farPt[1] - origin[1], farPt[2] - origin[2]];
     const len = Math.hypot(dir[0], dir[1], dir[2]) || 1;
     return {
       origin,
-      dir: [dir[0] / len, dir[1] / len, dir[2] / len],
+      dir: [dir[0] / len, dir[1] / len, dir[2] / len], // متجه اتجاه موحد طوله = 1
     };
   }
 
@@ -1664,19 +1696,19 @@
 
   /** تحسب زوايا الساقين والركبتين والذراعين والمرفقين والجذع والارتداد العمودي باستخدام دوال الجيب وجيب التمام. */
   function applyWalkPose(phase, strideFactor = 1.0) {
-    const s = Math.sin(phase);
-    const c = Math.cos(phase);
-    robotState.rightLegAngle = s * 0.52 * strideFactor;
-    robotState.leftLegAngle = -s * 0.52 * strideFactor;
-    robotState.rightKneeAngle = Math.max(0, -c) * 0.62 * strideFactor;
+    const s = Math.sin(phase); // موجة جيبية متذبذبة بين -1 و +1 لتأرجح الساقين والذراعين
+    const c = Math.cos(phase); // موجة مزاحة 90 درجة لثني الركبة في اللحظة المناسبة أثناء رفع القدم
+    robotState.rightLegAngle = s * 0.52 * strideFactor;                        // أقصى تأرجح للفخذ ±0.52 راديان (≈ 30°)
+    robotState.leftLegAngle = -s * 0.52 * strideFactor;                        // الساق اليسرى عكس اليمنى
+    robotState.rightKneeAngle = Math.max(0, -c) * 0.62 * strideFactor;         // الركبة تنثني للخلف فقط (0 إلى 0.62 راديان)
     robotState.leftKneeAngle = Math.max(0, c) * 0.62 * strideFactor;
-    robotState.rightArmAngle = -s * 0.42 * strideFactor;
+    robotState.rightArmAngle = -s * 0.42 * strideFactor;                       // الذراع تتأرجح عكس الساق لتوازن المشي (±0.42 راديان)
     robotState.leftArmAngle = s * 0.42 * strideFactor;
-    robotState.rightElbowAngle = -0.24 - Math.max(0, -s) * 0.42 * strideFactor;
+    robotState.rightElbowAngle = -0.24 - Math.max(0, -s) * 0.42 * strideFactor;// المرفق ينثني أكثر عند تأرجح الذراع للأمام
     robotState.leftElbowAngle = -0.24 - Math.max(0, s) * 0.42 * strideFactor;
-    robotState.bobY = Math.abs(s) * 0.055 * strideFactor;
-    robotState.torsoTwist = s * 0.08 * strideFactor;
-    robotState.torsoLean = 0.06 * strideFactor;
+    robotState.bobY = Math.abs(s) * 0.055 * strideFactor;                      // ارتداد رأسي خفيف (5.5 سم) مع كل خطوة
+    robotState.torsoTwist = s * 0.08 * strideFactor;                           // التواء خفيف للكتفين (≈ 4.5°)
+    robotState.torsoLean = 0.06 * strideFactor;                                // ميل للأمام أثناء المشي (≈ 3.4°)
   }
 
   /** تنفّذ حركة مستمرة لأحد المفاصل (من أزرار الواجهة أو مفاتيح Q/E) بنسبة الزمن dt. */
@@ -2433,14 +2465,17 @@
     cameraState.followX = dampTowards(cameraState.followX, robotState.x, 6.5, dt);
     cameraState.followZ = dampTowards(cameraState.followZ, robotState.z, 6.5, dt);
 
-    const isPortrait = aspect < 0.85;
-    const effectiveDist = cameraState.dist / Math.max(0.72, Math.min(1.0, aspect * 1.15));
-    const targetY = (isPortrait ? 0.88 : 1.08) + robotState.groundY;
+    // حساب موضع الكاميرا بالإحداثيات الكروية (Spherical Coordinates) حول نقطة الهدف:
+    // dist = نصف القطر، effYaw = الزاوية الأفقية، effPitch = زاوية الارتفاع
+    const isPortrait = aspect < 0.85; // شاشة طولية (مثل الموبايل)
+    const effectiveDist = cameraState.dist / Math.max(0.72, Math.min(1.0, aspect * 1.15)); // إبعاد الكاميرا قليلًا في الشاشات الضيقة
+    const targetY = (isPortrait ? 0.88 : 1.08) + robotState.groundY; // نقطة التركيز عند منتصف جسم الروبوت
     const target = [cameraState.followX, targetY, cameraState.followZ];
 
     const effYaw = cameraState.yaw + cameraState.parallaxYaw;
-    const effPitch = clamp(cameraState.pitch + cameraState.parallaxPitch, 0.04, 1.2);
+    const effPitch = clamp(cameraState.pitch + cameraState.parallaxPitch, 0.04, 1.2); // حصر الارتفاع بين 2.3° و 68.7°
 
+    // تحويل الإحداثيات الكروية (dist, yaw, pitch) إلى إحداثيات ديكارتية (x, y, z)
     const eye = [
       target[0] + effectiveDist * Math.cos(effPitch) * Math.sin(effYaw),
       target[1] + effectiveDist * Math.sin(effPitch),
@@ -2449,6 +2484,7 @@
 
     cameraState.currentEye = eye;
 
+    // بناء مصفوفة الإسقاط (زاوية رؤية 44°، حدود العمق من 0.1م إلى 160م) ومصفوفة الكاميرا
     const proj = mat4Perspective((44 * Math.PI) / 180, aspect, 0.1, 160);
     const view = mat4LookAt(eye, target, [0, 1, 0]);
     const viewProj = mat4Multiply(proj, view);
