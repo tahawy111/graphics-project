@@ -1,30 +1,44 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <!-- Character encoding and responsive viewport settings (prevents unwanted pinch-zoom on mobile UI, supports notched displays via viewport-fit=cover) -->
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>3D Robot Simulation — WebGL</title>
+  <!-- Main stylesheet with cache-busting query string -->
   <link rel="stylesheet" href="style.css?v=9" />
 </head>
 <body>
+  <!-- Full-viewport WebGL canvas where the 3D sky, grid, neighborhood, and robot are rendered -->
   <canvas id="gl-canvas" aria-label="3D Robot Simulation Canvas"></canvas>
+
+  <!-- Floating HUD overlay container layered above the WebGL canvas -->
   <div id="ui-overlay" class="ui-overlay">
+
+    <!-- Top navigation bar: status chips on the left, quick-action icon buttons on the right -->
     <header class="top-bar">
+      <!-- Left status chips (hidden when UI is toggled off via H key or eye button) -->
       <div class="top-left-chips ui-hideable">
+        <!-- App branding pill -->
         <div class="glass-chip brand-chip">
           <span class="brand-dot" aria-hidden="true"></span>
           <span class="chip-title">3D Robot Studio</span>
         </div>
+        <!-- Displays the currently selected/clicked 3D robot part -->
         <div class="glass-chip status-chip" id="selected-chip" title="Click any robot part to select">
           <span class="chip-label">Selected:</span>
           <strong id="selected-part-label">None</strong>
         </div>
+        <!-- Live movement state indicator: Idle, Moving, or Auto Walking -->
         <div class="glass-chip status-chip" id="walk-status-chip">
           <span class="walk-dot" id="walk-dot" aria-hidden="true"></span>
           <span id="walk-status-label">Idle</span>
         </div>
       </div>
+
+      <!-- Right action buttons: Shortcuts modal, Reset Camera, Fullscreen, and Hide/Show UI -->
       <div class="top-right-actions">
+        <!-- Opens the keyboard & mouse shortcuts modal -->
         <button type="button" class="icon-btn ui-hideable" id="btn-shortcuts" title="Keyboard & Mouse Shortcuts (?)" aria-label="Shortcuts">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="10"></circle>
@@ -32,12 +46,16 @@
             <line x1="12" y1="17" x2="12.01" y2="17"></line>
           </svg>
         </button>
+
+        <!-- Resets camera orbit yaw, pitch, and zoom distance to default -->
         <button type="button" class="icon-btn ui-hideable" id="btn-reset-camera" title="Reset Camera (R)" aria-label="Reset Camera">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
             <circle cx="12" cy="13" r="4"></circle>
           </svg>
         </button>
+
+        <!-- Toggles browser fullscreen mode (swaps between expand and compress SVG icons via .is-fullscreen) -->
         <button type="button" class="icon-btn ui-hideable" id="btn-fullscreen" title="Toggle Fullscreen (F)" aria-label="Fullscreen">
           <svg class="icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="15 3 21 3 21 9"></polyline>
@@ -52,6 +70,8 @@
             <line x1="3" y1="21" x2="10" y2="14"></line>
           </svg>
         </button>
+
+        <!-- Stays visible even when UI is hidden so the user can restore the HUD anytime -->
         <button type="button" class="icon-btn ui-toggle-btn" id="btn-toggle-ui" title="Hide/Show UI (H)" aria-label="Hide or Show UI">
           <svg class="icon-eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -65,7 +85,10 @@
         </button>
       </div>
     </header>
+
+    <!-- Collapsible side panel for real-time scaling of the whole robot or individual body groups -->
     <aside class="scale-panel-wrap ui-hideable" id="scale-panel-wrap">
+      <!-- Pill button to expand/collapse the scale sliders -->
       <button type="button" class="scale-toggle-pill" id="btn-scale-toggle" aria-expanded="false" aria-controls="scale-panel-body">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
@@ -75,6 +98,8 @@
           <polyline points="9 18 15 12 9 6"></polyline>
         </svg>
       </button>
+
+      <!-- Sliders container (hidden until .open is toggled on #scale-panel-wrap) -->
       <div class="scale-panel-body" id="scale-panel-body">
         <div class="scale-panel-header">
           <span>Part Scaling</span>
@@ -102,6 +127,8 @@
         </label>
       </div>
     </aside>
+
+    <!-- Floating bottom-left directional pad for desktop/landscape movement (supports swipe/drag and center tap for auto-walk) -->
     <div class="dpad-floating ui-hideable" aria-label="Robot Directional Pad">
       <div class="dpad">
         <button type="button" class="dpad-btn dpad-up" data-move="up" title="Move Forward (W / ↑)" aria-label="Move Forward">
@@ -133,7 +160,10 @@
         </button>
       </div>
     </div>
+
+    <!-- Bottom control dock: joint rotation controls, Walk/Reset buttons, and mobile bottom-sheet tabs -->
     <nav class="control-dock ui-hideable" id="control-dock" aria-label="Robot Controls">
+      <!-- Mobile-only bottom sheet drag handle and category tabs (hidden on desktop) -->
       <div class="sheet-bar">
         <button type="button" class="sheet-handle-btn" id="btn-sheet-toggle" aria-label="Expand or collapse controls" aria-expanded="false">
           <span class="sheet-pill"></span>
@@ -145,7 +175,10 @@
           <button type="button" class="sheet-tab" data-tab="legs" role="tab" aria-selected="false">Legs</button>
         </div>
       </div>
+
+      <!-- Control groups for each joint + mobile compact D-pad + primary action buttons -->
       <div class="dock-groups">
+        <!-- Head yaw rotation controls -->
         <div class="ctrl-group" data-tab-panel="head">
           <span class="ctrl-label">Head</span>
           <div class="ctrl-pair">
@@ -153,6 +186,8 @@
             <button type="button" class="ctrl-btn" data-action="head-right" title="Turn Head Right (E)" aria-label="Turn Head Right">▶</button>
           </div>
         </div>
+
+        <!-- Shoulder pitch controls with L/R side selector -->
         <div class="ctrl-group" data-tab-panel="arms">
           <div class="ctrl-label-row">
             <span class="ctrl-label">Arms</span>
@@ -166,6 +201,8 @@
             <button type="button" class="ctrl-btn" data-action="arm-down" title="Lower Arm" aria-label="Lower Arm">▼</button>
           </div>
         </div>
+
+        <!-- Elbow bend controls with L/R side selector -->
         <div class="ctrl-group" data-tab-panel="arms">
           <div class="ctrl-label-row">
             <span class="ctrl-label">Elbows</span>
@@ -179,6 +216,8 @@
             <button type="button" class="ctrl-btn" data-action="elbow-down" title="Extend Elbow Down" aria-label="Extend Elbow Down">▼</button>
           </div>
         </div>
+
+        <!-- Hip/leg swing controls with L/R side selector -->
         <div class="ctrl-group" data-tab-panel="legs">
           <div class="ctrl-label-row">
             <span class="ctrl-label">Legs</span>
@@ -192,6 +231,8 @@
             <button type="button" class="ctrl-btn" data-action="leg-back" title="Swing Leg Back" aria-label="Swing Leg Back">▼</button>
           </div>
         </div>
+
+        <!-- Compact D-pad shown inside the mobile portrait "Move" tab -->
         <div class="ctrl-group dpad-group active-tab-panel" data-tab-panel="move">
           <div class="dpad dpad-compact">
             <button type="button" class="dpad-btn dpad-up" data-move="up" title="Move Forward (↑)" aria-label="Move Forward">
@@ -223,7 +264,10 @@
             </button>
           </div>
         </div>
+
         <div class="dock-divider" aria-hidden="true"></div>
+
+        <!-- Primary simulation action buttons: toggle autonomous walking and reset robot pose/position -->
         <div class="ctrl-actions">
           <button type="button" class="action-pill walk-btn" id="btn-walk-toggle" title="Toggle Auto-Walk (Space)">
             <span class="walk-btn-icon" aria-hidden="true">▶</span>
@@ -235,7 +279,11 @@
         </div>
       </div>
     </nav>
+
+    <!-- Floating hover tooltip showing the name of the hovered 3D robot part -->
     <div id="part-tooltip" class="part-tooltip" role="status" aria-live="polite"></div>
+
+    <!-- Modal dialog listing all keyboard, mouse, and touch controls -->
     <div id="shortcuts-modal" class="shortcuts-modal" hidden>
       <div class="shortcuts-card" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
         <div class="shortcuts-header">
@@ -257,6 +305,8 @@
       </div>
     </div>
   </div>
+
+  <!-- Main WebGL & simulation script -->
   <script src="script.js?v=10"></script>
 </body>
 </html>
