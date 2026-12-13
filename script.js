@@ -1,13 +1,13 @@
-// Immediately Invoked Function Expression (IIFE) to keep all WebGL state and helpers scoped privately.
+// دالة فورية (IIFE) لعزل جميع متغيرات ودوال WebGL وحالة المحاكاة عن النطاق العام (Global Scope).
 (() => {
   "use strict";
 
   // =========================================================================
-  // 1. WebGL Context Initialization
+  // 1. تهيئة سياق الرسم WebGL
   // =========================================================================
   const canvas = document.getElementById("gl-canvas");
-  // Request a WebGL context with anti-aliasing, opaque backbuffer (sky shader fills everything),
-  // and high-performance GPU preference.
+  // طلب سياق WebGL مع تفعيل تنعيم الحواف (antialias)، وخلفية غير شفافة لأن السماء تملأ الشاشة،
+  // وتفضيل معالج الرسوميات عالي الأداء.
   const gl = canvas.getContext("webgl", {
     antialias: true,
     alpha: false,
@@ -20,10 +20,10 @@
   }
 
   // =========================================================================
-  // 2. 4x4 Matrix & Vector Math Library (Column-Major for WebGL / GLSL)
+  // 2. مكتبة رياضيات المصفوفات 4×4 والمتجهات (بترتيب الأعمدة Column-Major لـ WebGL)
   // =========================================================================
 
-  /** Creates or resets a 4x4 matrix to the identity matrix. */
+  /** تنشئ أو تعيد ضبط مصفوفة 4×4 إلى مصفوفة الوحدة (Identity Matrix). */
   function mat4Identity(out = new Float32Array(16)) {
     out.fill(0);
     out[0] = 1;
@@ -33,12 +33,12 @@
     return out;
   }
 
-  /** Returns a shallow copy of a 4x4 Float32Array matrix. */
+  /** تُرجع نسخة مستقلة (Float32Array) من مصفوفة 4×4. */
   function mat4Clone(m) {
     return new Float32Array(m);
   }
 
-  /** Multiplies two column-major 4x4 matrices: out = a * b. */
+  /** تضرب مصفوفتين 4×4 بترتيب الأعمدة: out = a * b. */
   function mat4Multiply(a, b, out = new Float32Array(16)) {
     const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3];
     const a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
@@ -58,7 +58,7 @@
     return out;
   }
 
-  /** Post-multiplies matrix m by a translation (x, y, z). */
+  /** تضرب المصفوفة m في مصفوفة إزاحة/تحريك (Translation) بمقدار (x, y, z). */
   function mat4Translate(m, x, y, z) {
     const t = mat4Identity();
     t[12] = x;
@@ -67,7 +67,7 @@
     return mat4Multiply(m, t);
   }
 
-  /** Post-multiplies matrix m by a non-uniform scale (x, y, z). */
+  /** تضرب المصفوفة m في مصفوفة تكبير/تصغير (Scale) على المحاور الثلاثة (x, y, z). */
   function mat4Scale(m, x, y, z) {
     const s = mat4Identity();
     s[0] = x;
@@ -76,7 +76,7 @@
     return mat4Multiply(m, s);
   }
 
-  /** Post-multiplies matrix m by a rotation around the X axis (in radians). */
+  /** تضرب المصفوفة m في مصفوفة دوران حول محور X (بالراديان). */
   function mat4RotateX(m, rad) {
     const c = Math.cos(rad);
     const s = Math.sin(rad);
@@ -88,7 +88,7 @@
     return mat4Multiply(m, r);
   }
 
-  /** Post-multiplies matrix m by a rotation around the Y axis (in radians). */
+  /** تضرب المصفوفة m في مصفوفة دوران حول محور Y (بالراديان). */
   function mat4RotateY(m, rad) {
     const c = Math.cos(rad);
     const s = Math.sin(rad);
@@ -100,7 +100,7 @@
     return mat4Multiply(m, r);
   }
 
-  /** Post-multiplies matrix m by a rotation around the Z axis (in radians). */
+  /** تضرب المصفوفة m في مصفوفة دوران حول محور Z (بالراديان). */
   function mat4RotateZ(m, rad) {
     const c = Math.cos(rad);
     const s = Math.sin(rad);
@@ -112,7 +112,7 @@
     return mat4Multiply(m, r);
   }
 
-  /** Builds a perspective projection matrix given vertical FOV (radians), aspect ratio, and near/far planes. */
+  /** تبني مصفوفة الإسقاط المنظوري (Perspective) بناءً على مجال الرؤية ونسبة العرض والارتفاع وحدود العمق. */
   function mat4Perspective(fovRad, aspect, near, far) {
     const f = 1.0 / Math.tan(fovRad / 2);
     const nf = 1 / (near - far);
@@ -125,7 +125,7 @@
     return out;
   }
 
-  /** Builds a view matrix looking from `eye` toward `target` with the given `up` vector. */
+  /** تبني مصفوفة الكاميرا (View Matrix) التي تنظر من موضع العين `eye` نحو الهدف `target`. */
   function mat4LookAt(eye, target, up) {
     let zx = eye[0] - target[0];
     let zy = eye[1] - target[1];
@@ -155,7 +155,7 @@
     return out;
   }
 
-  /** Computes the inverse of a 4x4 matrix (used for 3D raycasting/picking); returns null if singular. */
+  /** تحسب معكوس مصفوفة 4×4 (تُستخدم في الـ Raycasting لاختيار أجزاء الروبوت) أو تُرجع null إذا كان المحدد صفرًا. */
   function mat4Invert(m) {
     const inv = new Float32Array(16);
     const a00 = m[0],  a01 = m[1],  a02 = m[2],  a03 = m[3];
@@ -199,7 +199,7 @@
     return inv;
   }
 
-  /** Multiplies a 4x4 column-major matrix `m` by a 4D vector `v` = [x, y, z, w]. */
+  /** تضرب مصفوفة 4×4 في متجه رباعي `v` = [x, y, z, w]. */
   function transformVec4(m, v) {
     return [
       m[0] * v[0] + m[4] * v[1] + m[8]  * v[2] + m[12] * v[3],
@@ -210,10 +210,10 @@
   }
 
   // =========================================================================
-  // 3. WebGL Shader Compilation & Programs
+  // 3. تجميع وبناء برامج الـ Shaders في WebGL
   // =========================================================================
 
-  /** Compiles a vertex or fragment shader from GLSL source. */
+  /** تترجم كود Vertex أو Fragment Shader من لغة GLSL. */
   function createShader(type, source) {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, source);
@@ -226,7 +226,7 @@
     return shader;
   }
 
-  /** Links a vertex shader and fragment shader into a complete WebGLProgram. */
+  /** تربط Vertex Shader مع Fragment Shader لتكوين برنامج WebGL متكامل. */
   function createProgram(vsSource, fsSource) {
     const vs = createShader(gl.VERTEX_SHADER, vsSource);
     const fs = createShader(gl.FRAGMENT_SHADER, fsSource);
@@ -241,8 +241,7 @@
     return prog;
   }
 
-  // Sky dome / backdrop program: draws a full-screen quad at depth 0.999 with a
-  // vertical sky gradient (horizon -> mid-sky -> zenith) and a subtle sun glow.
+  // برنامج رسم السماء: يرسم مربعًا يملأ الشاشة عند عمق 0.999 بتدرج لوني عمودي للسماء مع وهج شمس خفيف.
   const skyProgram = createProgram(
     `
     attribute vec2 aPos;
@@ -274,8 +273,7 @@
     `
   );
 
-  // Infinite ground grid program: renders a large horizontal plane snapped around the camera
-  // with anti-aliased minor (1m) and major (4m) grid lines that fade into distance fog.
+  // برنامج الشبكة الأرضية اللانهائية: يرسم مستوى أفقيًا يتحرك مع الكاميرا بخطوط فرعية (1م) ورئيسية (4م) تتلاشى مع الضباب.
   const gridProgram = createProgram(
     `
     attribute vec3 aPos;
@@ -320,8 +318,7 @@
     `
   );
 
-  // Primary 3D mesh program: renders all unit-cube-based geometry (robot parts, buildings,
-  // props, and the soft unlit radial ground shadow beneath the robot).
+  // البرنامج الرئيسي لرسم المجسمات: يرسم كل المكعبات (أجزاء الروبوت، المباني، العناصر، وظل الروبوت الناعم).
   const meshProgram = createProgram(
     `
     attribute vec3 aPos;
@@ -353,7 +350,7 @@
     uniform vec3 uFogColor;
 
     void main() {
-      // Special unlit mode used for the soft radial shadow disc under the robot
+      // وضع خاص بدون إضاءة (Unlit) يُستخدم لرسم ظل دائري ناعم متلاشي تحت الروبوت
       if (uUnlit > 0.5) {
         float r = length(vLocalPos.xz * 2.0);
         float blur = exp(-r * r * 3.0) * smoothstep(1.0, 0.18, r);
@@ -361,7 +358,7 @@
         return;
       }
 
-      // Hemispheric ambient + directional diffuse + Blinn-Phong specular + Fresnel rim lighting
+      // نموذج الإضاءة: إضاءة محيطية نصف كروية + إضاءة منتشرة (Diffuse) + لمعة (Specular) + إضاءة حواف (Fresnel Rim)
       vec3 N = normalize(vNormal);
       vec3 L = normalize(vec3(0.55, 0.95, 0.65));
       vec3 V = normalize(uCamPos - vWorldPos);
@@ -387,10 +384,10 @@
   );
 
   // =========================================================================
-  // 4. Static Geometry Buffers (Sky Quad, Ground Grid, Unit Cube)
+  // 4. مخازن الهندسة الثابتة (Buffers: السماء، الشبكة، المكعب القياسي)
   // =========================================================================
 
-  // Full-screen 2D triangle pair covering clip space [-1, 1] for the sky backdrop
+  // مربع ثنائي الأبعاد يغطي الشاشة بالكامل [-1, 1] لرسم السماء
   const skyBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf);
   gl.bufferData(
@@ -399,7 +396,7 @@
     gl.STATIC_DRAW
   );
 
-  // Large horizontal ground quad centered at (0,0,0), shifted in shader by uGridOrigin
+  // مستوى أرضي أفقي واسع يتمركز حول (0,0,0) وتُزاح إحداثياته في الـ Shader عبر uGridOrigin
   const GRID_EXTENT = 140;
   const gridBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
@@ -416,7 +413,7 @@
     gl.STATIC_DRAW
   );
 
-  // 24 vertices (4 per face so each face has its own flat normal) for a 1x1x1 unit cube centered at origin
+  // 24 رأسًا (4 لكل وجه حتى يحصل كل وجه على عمودي مستقل) لمكعب وحدة 1×1×1 عند نقطة الأصل
   const cubePositions = new Float32Array([
 
     -0.5, -0.5,  0.5,   0.5, -0.5,  0.5,   0.5,  0.5,  0.5,  -0.5,  0.5,  0.5,
@@ -432,7 +429,7 @@
     -0.5, -0.5, -0.5,  -0.5, -0.5,  0.5,  -0.5,  0.5,  0.5,  -0.5,  0.5, -0.5,
   ]);
 
-  // Outward-facing surface normals for each of the 6 cube faces
+  // المتجهات العمودية (Normals) لكل وجه من أوجه المكعب الستة لحساب الإضاءة
   const cubeNormals = new Float32Array([
      0,  0,  1,   0,  0,  1,   0,  0,  1,   0,  0,  1,
      0,  0, -1,   0,  0, -1,   0,  0, -1,   0,  0, -1,
@@ -442,7 +439,7 @@
     -1,  0,  0,  -1,  0,  0,  -1,  0,  0,  -1,  0,  0,
   ]);
 
-  // 36 triangle indices (2 triangles per face * 6 faces)
+  // 36 فهرسًا (مثلثان لكل وجه × 6 أوجه)
   const cubeIndices = new Uint16Array([
      0,  1,  2,   0,  2,  3,
      4,  5,  6,   4,  6,  7,
@@ -464,7 +461,7 @@
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, cubeIdxBuf);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, cubeIndices, gl.STATIC_DRAW);
 
-  // Cache attribute and uniform locations once at startup to avoid per-frame lookups
+  // حفظ مواقع الـ Attributes والـ Uniforms مرة واحدة عند البدء لتسريع الرسم في كل إطار
   const skyLoc = {
     aPos: gl.getAttribLocation(skyProgram, "aPos"),
     uSunOffset: gl.getUniformLocation(skyProgram, "uSunOffset"),
@@ -493,11 +490,11 @@
   };
 
   // =========================================================================
-  // 5. Simulation State (Robot Pose, Camera Orbit, Picking, Active Inputs)
+  // 5. حالة المحاكاة (وضعية الروبوت، الكاميرا، التحديد، والمدخلات النشطة)
   // =========================================================================
   const FOG_COLOR = [0.91, 0.96, 1.0];
 
-  // Articulated robot position, joint angles (radians), walk cycle, and per-group scales
+  // موقع الروبوت وزوايا مفاصله (بالراديان) وحالة المشي ونسب تكبير كل مجموعة أجزاء
   const robotState = {
     x: 0,
     z: 0,
@@ -528,14 +525,14 @@
     },
   };
 
-  // Tracks which side (Left "L" or Right "R") is targeted by the dock's Arm/Elbow/Leg buttons
+  // يحدد أي جانب (أيسر "L" أو أيمن "R") يتحكم به المستخدم حاليًا للذراع والمرفق والساق
   const sideSelection = {
     arm: "R",
     elbow: "R",
     leg: "R",
   };
 
-  // Spherical orbit camera state with smooth damping, inertia, follow target, and mouse parallax
+  // حالة الكاميرا المدارية (Spherical Orbit) مع التخميد السلس والقصور الذاتي وتتبع الروبوت وتأثير Parallax
   const cameraState = {
     yaw: 0.24,
     pitch: 0.19,
@@ -555,19 +552,19 @@
     currentViewProj: mat4Identity(),
   };
 
-  // Stores hovered/selected robot part IDs and per-frame inverse model matrices for raycasting
+  // تخزين الجزء المُمرر عليه بالماوس أو المحدد بالنقر، بالإضافة لمصفوفات العكس لاختبار التصادم مع الشعاع
   const pickState = {
     hoveredId: null,
     selectedId: null,
     hitBoxes: [],
   };
 
-  // Active held UI buttons, D-pad analog swipe vector, and held keyboard keys
+  // الأزرار المضغوطة حاليًا، متجه سحب الـ D-Pad، ومفاتيح الكيبورد المضغوطة
   const activeHolds = new Set();
   const dpadSwipe = { x: 0, y: 0, active: false };
   const activeKeys = new Set();
 
-  /** Converts a CSS hex color string (e.g. "#2563eb") into normalized [r, g, b] floats in [0, 1]. */
+  /** تحوّل كود اللون الست عشري (مثل "#2563eb") إلى مصفوفة [r, g, b] بين 0 و 1. */
   function hexRgb(hex) {
     const clean = hex.replace("#", "");
     const n = parseInt(clean, 16);
@@ -575,12 +572,12 @@
   }
 
   // =========================================================================
-  // 6. Static 3D Neighborhood Environment & Obstacle Registration
+  // 6. البيئة ثلاثية الأبعاد الثابتة وتسجيل العقبات للتصادم
   // =========================================================================
-  const envBoxes = [];   // Pre-transformed static boxes rendered every frame
-  const obstacles = [];  // Axis-aligned 2D bounding boxes (XZ plane) for robot collision
+  const envBoxes = [];   // جميع مكعبات البيئة المحسوبة مسبقًا للرسم في كل إطار
+  const obstacles = [];  // مستطيلات التصادم ثنائية الأبعاد (على مستوى XZ) لمنع اختراق الروبوت للعوائق
 
-  /** Registers a 2D axis-aligned collision box centered at (cx, cz) with size (sx, sz). */
+  /** تسجّل صندوق تصادم ثنائي الأبعاد مركزه (cx, cz) وأبعاده (sx, sz). */
   function addObstacle(cx, cz, sx, sz) {
     obstacles.push({
       minX: cx - sx * 0.5,
@@ -590,7 +587,7 @@
     });
   }
 
-  /** Pre-computes the model matrix for a static environment box and queues it for rendering. */
+  /** تحسب مصفوفة التحويل لصندوق ثابت في البيئة وتضيفه لقائمة الرسم. */
   function addEnvBox(x, y, z, sx, sy, sz, hex, emissive = 0, ry = 0) {
     let m = mat4Identity();
     m = mat4Translate(m, x, y, z);
@@ -599,12 +596,12 @@
     envBoxes.push({ model: m, color: hexRgb(hex), emissive });
   }
 
-  /** Procedurally constructs the neighborhood: roads, crosswalks, sidewalks, park, houses, shops, cars, trees, lamps, and benches. */
+  /** تبني الحيّ السكني بالكامل: الشوارع، ممرات المشاة، الأرصفة، الحديقة، البيوت، المحلات، السيارات، الأشجار، والمصابيح. */
   function buildNeighborhoodStreet() {
-    // Main east-west asphalt road
+    // الطريق الأسفلتي الرئيسي الممتد شرقًا وغربًا
     addEnvBox(0, 0.008, 0.55, 160, 0.016, 5.2, "#1E232A");
 
-    // Two north-south cross streets at x = -17.5 and x = +17.5 with lane dashes, edge lines, and crosswalks
+    // شارعان فرعيان متقاطعان عند x = -17.5 و x = +17.5 مع الخطوط المتقطعة وخطوط العبور
     for (const roadX of [-17.5, 17.5]) {
       addEnvBox(roadX, 0.007, 0.55, 4.6, 0.014, 132, "#1E232A");
 
@@ -690,7 +687,7 @@
       addEnvBox(fx, 0.28, fz, 0.72, 0.14, 0.42, fHex, 0.06);
     }
 
-    // Helper to build a residential house with foundation, stepped roof, chimney, door, and 4-sided windows
+    // دالة مساعدة لبناء منزل سكني مع قاعدة، سقف متدرج، مدخنة، باب، ونوافذ على الجهات الأربع
     function addHouse(cx, cz, width, height, depth, wallHex, roofHex, doorHex, facing = 1, trimHex = "#FFFFFF") {
       addObstacle(cx, cz, width + 0.4, depth + 0.6);
 
@@ -735,7 +732,7 @@
       }
     }
 
-    // Helper to build a commercial storefront with an illuminated roof sign, striped awning, and display windows
+    // دالة مساعدة لبناء محل تجاري مع لافتة مضيئة، مظلة مخططة، وواجهات زجاجية
     function addShop(cx, cz, width, height, depth, wallHex, awningA, awningB, signHex, facing = 1) {
       addObstacle(cx, cz, width + 0.4, depth + 0.7);
       addEnvBox(cx, 0.15, cz, width + 0.3, 0.3, depth + 0.3, "#E2E8F0");
@@ -822,7 +819,7 @@
     addEnvBox(7.7, 1.35, 3.75, 0.08, 2.6, 0.08, "#64748B");
     addEnvBox(7.7, 2.55, 3.75, 0.48, 0.48, 0.10, "#FACC15", 0.15);
 
-    // Helper to build a stylized parked car with chassis, cabin, windshields, 4 wheels, headlights, and taillights
+    // دالة مساعدة لبناء سيارة متوقفة بهيكل ومقصورة وزجاج أمامي وخلفي و4 عجلات ومصابيح
     function addParkedCar(cx, cz, bodyHex, dirX = 1) {
       addObstacle(cx, cz, 2.15, 1.05);
 
@@ -850,7 +847,7 @@
     addParkedCar(-26.0,  1.95, "#6EE7B7",  1);
     addParkedCar( 26.2, -0.85, "#FDA4AF", -1);
 
-    // Helper to build a 3-light traffic signal pole at street intersections
+    // دالة مساعدة لبناء عمود إشارة مرور بثلاث إضاءات (أحمر، أصفر، أخضر) عند التقاطعات
     function addTrafficLight(lx, lz) {
       addObstacle(lx, lz, 0.35, 0.35);
       addEnvBox(lx, 1.45, lz, 0.12, 2.8, 0.12, "#64748B");
@@ -865,7 +862,7 @@
     addTrafficLight( 14.7, -2.25);
     addTrafficLight( 14.7,  3.35);
 
-    // Helper to build a stylized two-tier leafy tree with a trunk obstacle
+    // دالة مساعدة لبناء شجرة بطبقتين من الأوراق وجذع مسجل كعائق للتصادم
     function addTree(tx, tz, scale = 1.0) {
       addObstacle(tx, tz, 0.42 * scale, 0.42 * scale);
       addEnvBox(tx, 0.7 * scale, tz, 0.32 * scale, 1.4 * scale, 0.32 * scale, "#C99E72");
@@ -887,7 +884,7 @@
     addTree(-20.8,  6.2, 1.02);
     addTree( 20.8,  6.2, 1.02);
 
-    // Helper to build a street lamp post with a glowing warm bulb
+    // دالة مساعدة لبناء عمود إنارة شارع بمصباح دافئ متوهج
     function addLamp(lx, lz, dirZ = 1) {
       addObstacle(lx, lz, 0.42, 0.42);
       addEnvBox(lx, 0.18, lz, 0.30, 0.20, 0.30, "#CBD5E1");
@@ -903,7 +900,7 @@
       addLamp(lx, 3.55, -1);
     }
 
-    // Helper to build a wooden park bench with metal legs
+    // دالة مساعدة لبناء مقعد حديقة خشبي بأرجل معدنية
     function addBench(bx, bz, facingZ = 1) {
       addObstacle(bx, bz, 1.35, 0.55);
       addEnvBox(bx, 0.36, bz, 1.3, 0.08, 0.45, "#E0A96D");
@@ -929,16 +926,16 @@
     }
   }
 
-  // Populate the static world geometry and collision obstacles once at startup
+  // بناء البيئة السكنية الثابتة ومربعات التصادم مرة واحدة عند التشغيل
   buildNeighborhoodStreet();
 
   // =========================================================================
-  // 7. Mesh Rendering & Hierarchical Articulated Robot
+  // 7. رسم المجسمات وبناء الروبوت الهرمي المفصلي (Hierarchical Robot)
   // =========================================================================
 
   /**
-   * Draws a single unit cube transformed by `modelMatrix` with the given material options.
-   * If `pickMeta` is provided, its inverse model matrix is recorded for 3D raycast picking.
+   * ترسم مكعب وحدة واحد محوّل بمصفوفة `modelMatrix` مع خيارات المادة واللمعان.
+   * إذا تم تمرير `pickMeta`، يتم حفظ معكوس المصفوفة لاختبار النقر بالماوس (Raycasting).
    */
   function drawMeshBox(modelMatrix, colorRgb, options = {}) {
     const {
@@ -972,14 +969,14 @@
     }
   }
 
-  /** Returns the blue highlight blend factor for a robot part (stronger when selected, subtle when hovered). */
+  /** تُرجع نسبة التمييز الأزرق للجزء (أقوى عند التحديد وأخف عند تمرير الماوس). */
   function partHighlight(partId) {
     if (pickState.selectedId === partId) return 0.36;
     if (pickState.hoveredId === partId) return 0.20;
     return 0.0;
   }
 
-  // Robot material color palette
+  // لوحة ألوان خامات الروبوت
   const COL_ARMOR_WHITE = hexRgb("#F4F7FC");
   const COL_ARMOR_SOFT  = hexRgb("#E5ECF6");
   const COL_ACCENT_BLUE = hexRgb("#6BB8FF");
@@ -989,11 +986,11 @@
   const COL_JOINT_METAL = hexRgb("#CBD5E1");
 
   /**
-   * Renders the hierarchical 3D robot from root -> pelvis/torso -> head -> arms -> legs.
-   * Each joint inherits its parent's transform matrix, enabling realistic articulated motion.
+   * ترسم الروبوت بشكل هرمي: الجذر -> الحوض والجذع -> الرأس -> الذراعان -> الساقان.
+   * كل مفصل يرث مصفوفة التحويل من المفصل الأب لتحقيق حركة مفصلية مترابطة.
    */
   function drawRobot() {
-    // Clear previous frame's picking hitboxes before rebuilding them from current transforms
+    // تفريغ مصفوفات الالتقاط من الإطار السابق قبل إعادة بنائها بالوضع الحالي
     pickState.hitBoxes.length = 0;
 
     const sWhole = robotState.scale.whole;
@@ -1002,19 +999,19 @@
     const sArms  = robotState.scale.arms;
     const sLegs  = robotState.scale.legs;
 
-    // Root transform: world position (including ground elevation & walk bob), facing yaw, and whole-robot scale
+    // المصفوفة الجذر: موضع الروبوت في العالم (مع ارتفاع الأرضية والاهتزاز)، زاوية الاتجاه، والحجم الكلي
     let root = mat4Identity();
     root = mat4Translate(root, robotState.x, robotState.groundY + robotState.bobY, robotState.z);
     root = mat4RotateY(root, robotState.facingYaw);
     root = mat4Scale(root, sWhole, sWhole, sWhole);
 
-    // Compute hip height from leg segment lengths so feet stay planted on the ground
+    // حساب ارتفاع الحوض من أطوال أجزاء الساق حتى تبقى القدمان ملامستين للأرض دائمًا
     const thighLen = 0.42 * sLegs;
     const shinLen  = 0.40 * sLegs;
     const footH    = 0.14 * sLegs;
     const hipY     = thighLen + shinLen + footH + 0.06 * sLegs;
 
-    // Upper-body pivot at the waist: applies torso twist (Y) and forward lean (X)
+    // محور الجزء العلوي عند الخصر: يطبق التواء الجذع (Y) والميل للأمام (X)
     let bodyRoot = mat4Translate(root, 0, hipY, 0);
     bodyRoot = mat4RotateY(bodyRoot, robotState.torsoTwist);
     bodyRoot = mat4RotateX(bodyRoot, robotState.torsoLean);
@@ -1051,7 +1048,7 @@
     mNeck = mat4Scale(mNeck, 0.24 * sBody, 0.18, 0.24 * sBody);
     drawMeshBox(mNeck, COL_JOINT_WARM, { highlight: bodyHl, pickMeta: bodyPick });
 
-    // --- Head Assembly (pivots around neck base by headYaw) ---
+    // --- مجموعة الرأس (تدور حول الرقبة بزاوية headYaw) ---
     const headPick = { id: "head", label: "Head", group: "head" };
     const headHl = partHighlight("head");
 
@@ -1092,7 +1089,7 @@
     mAntTip = mat4Scale(mAntTip, 0.13 * sHead, 0.13 * sHead, 0.13 * sHead);
     drawMeshBox(mAntTip, COL_CYAN_GLOW, { highlight: headHl, emissive: 0.55, pickMeta: headPick });
 
-    // --- Arm Hierarchy: Shoulder Pivot -> Upper Arm -> Elbow Pivot -> Forearm -> Hand ---
+    // --- سلسلة الذراع الهرمية: مفصل الكتف -> العضد -> مفصل المرفق -> الساعد -> اليد ---
     function drawArmChain(sideChar, signX, shoulderAngle, elbowAngle) {
       const armId = sideChar === "R" ? "right-arm" : "left-arm";
       const armLabel = sideChar === "R" ? "Right Arm" : "Left Arm";
@@ -1136,7 +1133,7 @@
     drawArmChain("R", -1, robotState.rightArmAngle, robotState.rightElbowAngle);
     drawArmChain("L",  1, robotState.leftArmAngle,  robotState.leftElbowAngle);
 
-    // --- Leg Hierarchy: Hip Pivot -> Thigh -> Knee Pivot -> Shin -> Foot ---
+    // --- سلسلة الساق الهرمية: مفصل الفخذ -> الفخذ -> مفصل الركبة -> الساق -> القدم ---
     function drawLegChain(sideChar, signX, hipAngle, kneeAngle) {
       const legId = sideChar === "R" ? "right-leg" : "left-leg";
       const legLabel = sideChar === "R" ? "Right Leg" : "Left Leg";
@@ -1177,7 +1174,7 @@
 
   const COL_ROBOT_SHADOW = hexRgb("#1E293B");
 
-  /** Draws a soft, unlit, alpha-blended radial shadow disc directly beneath the robot. */
+  /** ترسم ظلًا دائريًا ناعمًا غير مضاء وشفافًا مباشرة أسفل الروبوت. */
   function drawRobotShadow() {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -1196,11 +1193,11 @@
   }
 
   // =========================================================================
-  // 8. Responsive Canvas Sizing & Display Listeners
+  // 8. ضبط حجم الـ Canvas المتجاوب وأحداث تغيير الشاشة
   // =========================================================================
   let aspect = 16 / 9;
 
-  /** Matches the WebGL drawing buffer to CSS pixels * clamped DPR and updates aspect ratio. */
+  /** تضبط أبعاد مخزن الرسم في WebGL لتتناسب مع كثافة البكسل (DPR) وتحدّث نسبة العرض للارتفاع. */
   function resizeCanvas() {
     const rect = canvas.getBoundingClientRect();
     const w = Math.max(1, rect.width || window.innerWidth);
@@ -1232,10 +1229,10 @@
   resizeCanvas();
 
   // =========================================================================
-  // 9. 3D Raycasting & Robot Part Selection (Picking)
+  // 9. تتبع الأشعة ثلاثي الأبعاد واختيار أجزاء الروبوت (3D Raycasting & Picking)
   // =========================================================================
 
-  /** Unprojects 2D client coordinates into a 3D world-space ray { origin, dir }. */
+  /** تحوّل إحداثيات النقر ثنائية الأبعاد إلى شعاع ثلاثي الأبعاد في الفضاء العالمي { origin, dir }. */
   function rayFromClient(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -1259,8 +1256,8 @@
   }
 
   /**
-   * Slab-method ray/AABB intersection in the box's local unit-cube space [-0.5, 0.5]^3.
-   * Transforms the world ray by `invModel` so oriented boxes are tested without OBB math.
+   * اختبار تقاطع الشعاع مع صندوق الوحدة المحلي [-0.5, 0.5]^3 بطريقة الـ Slab.
+   * تحوّل الشعاع العالمي باستخدام `invModel` لاختبار الصناديق المائلة بسهولة.
    */
   function intersectRayUnitBox(invModel, ray) {
     const o = transformVec4(invModel, [ray.origin[0], ray.origin[1], ray.origin[2], 1]);
@@ -1289,7 +1286,7 @@
     return tMax >= 0 ? Math.max(tMin, 0) : null;
   }
 
-  /** Casts a ray from (clientX, clientY) and returns the closest hit robot part, or null. */
+  /** تطلق شعاعًا من موضع المؤشر (clientX, clientY) وتُرجع أقرب جزء من الروبوت أو null. */
   function pickRobotPart(clientX, clientY) {
     const ray = rayFromClient(clientX, clientY);
     if (!ray) return null;
@@ -1308,7 +1305,7 @@
   }
 
   // =========================================================================
-  // 10. HUD DOM References & UI Synchronization Helpers
+  // 10. مراجع عناصر الواجهة (DOM) ودوال مزامنة الحالة
   // =========================================================================
   const uiOverlay = document.getElementById("ui-overlay");
   const selectedPartLabel = document.getElementById("selected-part-label");
@@ -1323,13 +1320,13 @@
   const btnSheetToggle = document.getElementById("btn-sheet-toggle");
   const shortcutsModal = document.getElementById("shortcuts-modal");
 
-  /** Updates the "Selected:" chip text in the top bar from pickState.selectedId. */
+  /** تحدّث نص شارة "Selected:" في الشريط العلوي حسب الجزء المحدد حاليًا. */
   function updateSelectedChip() {
     const match = pickState.hitBoxes.find((b) => b.id === pickState.selectedId);
     selectedPartLabel.textContent = match ? match.label : "None";
   }
 
-  /** Updates L/R side toggle state and active button styling for arm, elbow, or leg controls. */
+  /** تحدّث حالة زر التبديل (L/R) وتنسيق الزر النشط للذراع أو المرفق أو الساق. */
   function setSideToggle(group, side) {
     sideSelection[group] = side;
     const container = document.querySelector(`.side-toggle[data-side-group="${group}"]`);
@@ -1349,7 +1346,7 @@
     if (icon) icon.textContent = walking ? "■" : "▶";
   }
 
-  /** Positions and displays the hover tooltip near the cursor for a picked robot part. */
+  /** تحدّد موقع التلميح العائم وتعرض اسم الجزء عند تمرير الماوس عليه. */
   function showTooltip(hit, clientX, clientY) {
     if (!hit || uiOverlay.classList.contains("ui-hidden")) {
       partTooltip.classList.remove("visible");
@@ -1363,9 +1360,9 @@
   }
 
   // =========================================================================
-  // 11. Canvas Pointer, Touch Pinch-Zoom, Wheel Zoom & Parallax Input
+  // 11. إدخال الماوس واللمس وعجلة التكبير وتأثير Parallax على الـ Canvas
   // =========================================================================
-  const pointers = new Map(); // Active pointer IDs -> { x, y } for multi-touch tracking
+  const pointers = new Map(); // خريطة المؤشرات النشطة { x, y } لدعم اللمس المتعدد بإصبعين
   let isDragging = false;
   let dragMoved = false;
   let dragStartX = 0;
@@ -1374,7 +1371,7 @@
   let lastDragY = 0;
   let lastPinchDist = 0;
 
-  /** Computes Euclidean distance between the first two active touch pointers for pinch-to-zoom. */
+  /** تحسب المسافة الإقليدية بين أول نقطتي لمس للتكبير والتصغير بإصبعين (Pinch Zoom). */
   function getPinchDistance() {
     const pts = Array.from(pointers.values());
     if (pts.length < 2) return 0;
@@ -1496,30 +1493,30 @@
   );
 
   // =========================================================================
-  // 12. Math, Collision Detection & Smooth Obstacle-Sliding Movement
+  // 12. الرياضيات، كشف التصادم، والحركة السلسة مع الانزلاق حول العقبات
   // =========================================================================
 
-  /** Clamps `v` to the inclusive range [min, max]. */
+  /** تحصر القيمة `v` داخل النطاق [min, max]. */
   function clamp(v, min, max) {
     return Math.max(min, Math.min(max, v));
   }
 
-  /** Returns the signed shortest angular difference (in [-PI, PI]) from `current` to `target`. */
+  /** تحسب أقصر فرق زاوي بإشارة (في النطاق [-PI, PI]) من `current` إلى `target`. */
   function shortestAngleDiff(current, target) {
     let diff = (target - current + Math.PI) % (Math.PI * 2);
     if (diff < 0) diff += Math.PI * 2;
     return diff - Math.PI;
   }
 
-  /** Frame-rate-independent exponential smoothing toward `target`. */
+  /** تخميد أسي سلس نحو الهدف `target` مستقل عن معدل الإطارات (Frame-rate independent). */
   function dampTowards(current, target, speed, dt) {
     return current + (target - current) * (1 - Math.exp(-speed * dt));
   }
 
-  const ROBOT_RADIUS = 0.44; // Horizontal collision radius of the robot in world units
-  let lastSlideSign = 1;     // Remembers last tangent slide direction to prevent oscillation
+  const ROBOT_RADIUS = 0.44; // نصف قطر التصادم الأفقي للروبوت بوحدات العالم
+  let lastSlideSign = 1;     // يتذكر آخر اتجاه انزلاق جانبي لمنع تذبذب الروبوت عند الحواف
 
-  /** Returns the first obstacle AABB overlapping the circle at (x, z), or null if clear. */
+  /** تُرجع أول عائق يتقاطع مع الدائرة عند (x, z) أو null إذا كان الطريق سالكًا. */
   function findFirstBlockingObstacle(x, z, radius = ROBOT_RADIUS) {
     for (const o of obstacles) {
       const cx = clamp(x, o.minX, o.maxX);
@@ -1533,12 +1530,12 @@
     return null;
   }
 
-  /** Returns true if a circle at (x, z) intersects any registered obstacle. */
+  /** تُرجع true إذا كانت الدائرة عند (x, z) تصطدم بأي عائق مسجل. */
   function isCircleBlocked(x, z, radius = ROBOT_RADIUS) {
     return findFirstBlockingObstacle(x, z, radius) !== null;
   }
 
-  /** Iteratively pushes the robot out of any overlapping obstacle AABBs (up to 3 passes). */
+  /** تدفع الروبوت للخارج تدريجيًا إذا تداخل مع أي عائق (حتى 3 محاولات لتسوية الزوايا). */
   function resolveRobotCollisions(radius = ROBOT_RADIUS) {
     for (let pass = 0; pass < 3; pass++) {
       let pushed = false;
@@ -1575,8 +1572,8 @@
   }
 
   /**
-   * Moves the robot by (dx, dz), resolves collisions, and if blocked head-on,
-   * smoothly slides tangentially around the obstacle edge.
+   * تحرك الروبوت بمقدار (dx, dz) وتحل التصادمات، وإذا كان الطريق مسدودًا من الأمام
+   * تقوم بتمرير الروبوت بسلاسة على المماس الجانبي حول حافة العائق.
    */
   function moveRobotSmoothly(dx, dz) {
     const intendedDist = Math.hypot(dx, dz);
@@ -1641,7 +1638,7 @@
     }
   }
 
-  /** Returns the ground surface height (sidewalk/lawn/park step) at world (x, z). */
+  /** تُرجع ارتفاع سطح الأرض (الرصيف/العشب/الحديقة) عند الإحداثيات (x, z). */
   function getGroundElevation(x, z) {
     const onMainRoad = z >= -2.05 && z <= 3.15;
     const onCrossStreet = Math.abs(x + 17.5) < 2.35 || Math.abs(x - 17.5) < 2.35;
@@ -1662,10 +1659,10 @@
   }
 
   // =========================================================================
-  // 13. Procedural Walk Cycle & Manual Joint Controls
+  // 13. دورة المشي الإجرائية والتحكم اليدوي في المفاصل
   // =========================================================================
 
-  /** Computes sinusoidal leg, knee, arm, elbow, torso, and vertical-bob angles for a walk phase. */
+  /** تحسب زوايا الساقين والركبتين والذراعين والمرفقين والجذع والارتداد العمودي باستخدام دوال الجيب وجيب التمام. */
   function applyWalkPose(phase, strideFactor = 1.0) {
     const s = Math.sin(phase);
     const c = Math.cos(phase);
@@ -1682,7 +1679,7 @@
     robotState.torsoLean = 0.06 * strideFactor;
   }
 
-  /** Applies a continuous joint-rotation action (from dock buttons or Q/E keys) scaled by dt. */
+  /** تنفّذ حركة مستمرة لأحد المفاصل (من أزرار الواجهة أو مفاتيح Q/E) بنسبة الزمن dt. */
   function applyAction(action, dt) {
     const rotSpeed = 1.9 * dt;
     robotState.returningToIdle = false;
@@ -1743,7 +1740,7 @@
     }
   }
 
-  // Bind pointer hold/release on all joint control buttons (.ctrl-btn)
+  // ربط أحداث الضغط المستمر والإفلات على جميع أزرار المفاصل (.ctrl-btn)
   document.querySelectorAll(".ctrl-btn[data-action]").forEach((btn) => {
     const action = btn.dataset.action;
 
@@ -1766,7 +1763,7 @@
     btn.addEventListener("lostpointercapture", endHold);
   });
 
-  /** Highlights the matching D-pad arrow buttons based on active directional input. */
+  /** تميّز أزرار الأسهم المطابقة في الـ D-Pad بصريًا حسب اتجاه الحركة النشط. */
   function syncDpadVisuals(dirInput) {
     document.querySelectorAll(".dpad-btn[data-move]").forEach((btn) => {
       const dir = btn.dataset.move;
@@ -1775,7 +1772,7 @@
     });
   }
 
-  // Bind unified swipe/drag & center-tap auto-walk on both floating and compact D-pads
+  // ربط السحب التناظري والنقر في المنتصف لتشغيل المشي التلقائي على كل من الـ D-Pad العائم والمدمج
   document.querySelectorAll(".dpad").forEach((pad) => {
     let padPointerId = null;
     let startX = 0;
@@ -1857,7 +1854,7 @@
     pad.addEventListener("lostpointercapture", endPadSwipe);
   });
 
-  // Bind L / R side-selector pills in the bottom dock
+  // ربط أزرار اختيار الجانب (L / R) في الشريط السفلي
   document.querySelectorAll(".side-toggle").forEach((toggle) => {
     const group = toggle.dataset.sideGroup;
     toggle.querySelectorAll(".side-btn").forEach((btn) => {
@@ -1868,10 +1865,10 @@
   });
 
   // =========================================================================
-  // 14. Autonomous Waypoint Patrol (Auto-Walk)
+  // 14. التجول التلقائي عبر نقاط المسار (Auto-Walk)
   // =========================================================================
 
-  // Closed loop of neighborhood waypoints (roads, sidewalks, and park) with optional pause durations
+  // مسار مغلق من نقاط التوجيه عبر الشوارع والأرصفة والحديقة مع فترات توقف اختيارية
   const AUTO_WAYPOINTS = [
     { x:  0.0, z:  0.5, pause: 0.0 },
     { x:  7.4, z:  0.5, pause: 0.0 },
@@ -1902,7 +1899,7 @@
     lastCheckZ: 0,
   };
 
-  /** Toggles autonomous waypoint walking on/off and resets steering/stuck timers. */
+  /** تبدّل حالة المشي التلقائي تشغيلًا/إيقافًا وتصفر مؤقتات التوقف والتعثر. */
   function toggleWalk() {
     robotState.walking = !robotState.walking;
     if (robotState.walking) {
@@ -1919,7 +1916,7 @@
   }
   btnWalkToggle.addEventListener("click", toggleWalk);
 
-  /** Syncs the top status chip, Walk/Stop dock button, and D-pad center LED with walk state. */
+  /** تزامن شارة الحالة العلوية وزر Walk/Stop ونقطة منتصف الـ D-Pad مع حالة المشي. */
   function syncWalkUI(manualMoving = false) {
     const walking = robotState.walking;
     walkDot.classList.toggle("walking", walking || manualMoving);
@@ -1934,10 +1931,10 @@
   }
 
   // =========================================================================
-  // 15. Reset, Part Scaling Sliders, Mobile Sheet & Modal Controls
+  // 15. إعادة الضبط، منزلقات الحجم، لوحة الموبايل السفلية، ونافذة الاختصارات
   // =========================================================================
 
-  /** Resets robot position, joint angles, scales, selection, and walk state to defaults. */
+  /** تعيد الروبوت إلى نقطة البداية والوضعية والمقياس الافتراضي وتلغي التحديد. */
   function resetRobot() {
     robotState.x = 0;
     robotState.z = 0;
@@ -1970,7 +1967,7 @@
   }
   document.getElementById("btn-reset-robot").addEventListener("click", resetRobot);
 
-  /** Resets camera orbit yaw, pitch, distance, and parallax back to the hero framing. */
+  /** تعيد زوايا الكاميرا ومسافة التقريب والـ Parallax إلى الوضع الافتراضي. */
   function resetCamera() {
     cameraState.targetYaw = 0.24;
     cameraState.targetPitch = 0.19;
@@ -1982,7 +1979,7 @@
   }
   document.getElementById("btn-reset-camera").addEventListener("click", resetCamera);
 
-  // Map each scale slider & output element to its corresponding key in robotState.scale
+  // ربط كل منزلق حجم وقيمة العرض الخاصة به بالمفتاح المقابل في robotState.scale
   const scaleBindings = [
     ["whole", "slider-scale-whole", "val-scale-whole"],
     ["head",  "slider-scale-head",  "val-scale-head"],
@@ -2019,7 +2016,7 @@
     btnScaleToggle.setAttribute("aria-expanded", String(open));
   });
 
-  // Mobile portrait bottom-sheet: supports vertical swipe-to-collapse and tap-to-toggle
+  // لوحة الموبايل الطولية السفلية: تدعم السحب العمودي للطي/الفتح والنقر للتبديل
   let sheetSwipeStartY = 0;
   let sheetSwiping = false;
   let sheetDidSwipe = false;
@@ -2057,7 +2054,7 @@
     btnSheetToggle.setAttribute("aria-expanded", String(!collapsed));
   });
 
-  // Mobile portrait category tabs (Move / Head / Arms / Legs)
+  // تبويبات الفئات في الموبايل (Move / Head / Arms / Legs)
   document.querySelectorAll(".sheet-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
       const target = tab.dataset.tab;
@@ -2076,14 +2073,14 @@
     });
   });
 
-  /** Shows or hides the HUD overlay (toggled via H key or eye button). */
+  /** تُظهر أو تُخفي طبقة الواجهة بالكامل (عبر زر H أو أيقونة العين). */
   function toggleUI() {
     const hidden = uiOverlay.classList.toggle("ui-hidden");
     if (hidden) partTooltip.classList.remove("visible");
   }
   document.getElementById("btn-toggle-ui").addEventListener("click", toggleUI);
 
-  /** Enters or exits browser fullscreen mode. */
+  /** تدخل أو تخرج من وضع ملء الشاشة (Fullscreen). */
   function toggleFullscreen() {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen?.().catch(() => {});
@@ -2093,7 +2090,7 @@
   }
   document.getElementById("btn-fullscreen").addEventListener("click", toggleFullscreen);
 
-  /** Opens or closes the keyboard/mouse shortcuts modal. */
+  /** تفتح أو تغلق نافذة اختصارات لوحة المفاتيح والماوس. */
   function setShortcutsModal(open) {
     shortcutsModal.hidden = !open;
   }
@@ -2109,10 +2106,10 @@
   });
 
   // =========================================================================
-  // 16. Keyboard Input Handling (WASD, Arrows, Q/E, Space, R, H, F, ?)
+  // 16. التعامل مع مدخلات لوحة المفاتيح (WASD، الأسهم، Q/E، Space، R، H، F، ?)
   // =========================================================================
 
-  // Maps physical key codes, Latin keys, and Arabic keyboard layout equivalents to 4 movement directions
+  // ربط رموز المفاتيح الفيزيائية والحروف الإنجليزية والعربية بالاتجاهات الأربعة للحركة
   const MOVE_KEY_MAP = {
     ArrowUp: "up",
     ArrowDown: "down",
@@ -2189,25 +2186,25 @@
   });
 
   // =========================================================================
-  // 17. Main Simulation & WebGL Render Loop
+  // 17. حلقة المحاكاة والرسم الرئيسية (Main Render Loop)
   // =========================================================================
   let lastTime = performance.now();
   let wasManualMoving = false;
 
-  /** Advances physics/animation by `dt` and renders Sky -> Ground Grid -> World -> Shadow -> Robot. */
+  /** تحدّث الفيزياء والحركة بمقدار `dt` ثم ترسم: السماء -> الشبكة -> البيئة -> الظل -> الروبوت. */
   function renderFrame(now) {
-    // Clamp delta time to 50ms max to prevent huge jumps after tab switching
+    // تحديد أقصى فرق زمني بـ 50 مللي ثانية لمنع القفزات المفاجئة بعد العودة من تبويب آخر
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
 
-    // 1. Apply held joint-control buttons and Q/E head rotation
+    // 1. تطبيق أزرار المفاصل المضغوطة باستمرار وتدوير الرأس بمفتاحي Q و E
     for (const action of activeHolds) {
       applyAction(action, dt);
     }
     if (activeKeys.has("KeyQ") || activeKeys.has("q")) applyAction("head-left", dt);
     if (activeKeys.has("KeyE") || activeKeys.has("e")) applyAction("head-right", dt);
 
-    // 2. Resolve camera-relative manual movement (from keyboard or D-pad swipe)
+    // 2. حساب الحركة اليدوية النسبية لاتجاه الكاميرا (من الكيبورد أو سحب الـ D-Pad)
     const moveUp = activeKeys.has("up");
     const moveDown = activeKeys.has("down");
     const moveLeft = activeKeys.has("left");
@@ -2243,7 +2240,7 @@
     let currentSpeed = 0;
 
     if (manualMoving) {
-      // Project screen-space input onto camera forward/right vectors on the XZ plane
+      // إسقاط مدخلات الشاشة على متجهي الأمام واليمين للكاميرا في المستوى الأفقي XZ
       const fwdX = -Math.sin(cameraState.yaw);
       const fwdZ = -Math.cos(cameraState.yaw);
       const rightX = Math.cos(cameraState.yaw);
@@ -2276,7 +2273,7 @@
       isStriding = true;
     } else if (robotState.walking) {
 
-      // 3. Autonomous waypoint patrol with fan-ray obstacle avoidance and stuck detection
+      // 3. التجول التلقائي بين نقاط المسار مع تفادي العقبات بأشعة مروحية واكتشاف التعثر
       if (autoWalkState.pauseTimer > 0) {
         autoWalkState.pauseTimer -= dt;
         robotState.headYaw = Math.sin(autoWalkState.pauseTimer * 3.4) * 0.42;
@@ -2367,14 +2364,14 @@
       }
     }
 
-    // 4. Smoothly rotate robot toward targetFacingYaw and adapt groundY to sidewalks/lawns
+    // 4. تدوير الروبوت بسلاسة نحو targetFacingYaw وتعديل ارتفاعه groundY حسب الرصيف أو العشب
     const yawDiff = shortestAngleDiff(robotState.facingYaw, robotState.targetFacingYaw);
     robotState.facingYaw += yawDiff * (1 - Math.exp(-11 * dt));
 
     const targetGroundY = getGroundElevation(robotState.x, robotState.z);
     robotState.groundY = dampTowards(robotState.groundY, targetGroundY, 12, dt);
 
-    // 5. Update limb pose: either active walk cycle or smooth return to neutral idle pose
+    // 5. تحديث وضعية الأطراف: إما دورة المشي النشطة أو العودة التدريجية لوضع الوقوف الافتراضي
     if (isStriding) {
       const strideSpeed = Math.max(1.8, currentSpeed) * 2.9;
       robotState.walkPhase += dt * strideSpeed;
@@ -2418,7 +2415,7 @@
       }
     }
 
-    // 6. Update camera inertia, damped orbit/zoom/parallax, and smooth robot-follow target
+    // 6. تحديث القصور الذاتي للكاميرا والتخميد السلس للدوران والتقريب وتتبع الروبوت
     if (!isDragging && (Math.abs(cameraState.velYaw) > 0.001 || Math.abs(cameraState.velPitch) > 0.001)) {
       cameraState.targetYaw += cameraState.velYaw * dt;
       cameraState.targetPitch = clamp(cameraState.targetPitch + cameraState.velPitch * dt, 0.05, 1.15);
@@ -2457,11 +2454,11 @@
     const viewProj = mat4Multiply(proj, view);
     cameraState.currentViewProj = viewProj;
 
-    // 7. WebGL Render Passes
+    // 7. مراحل الرسم بـ WebGL
     gl.clearColor(FOG_COLOR[0], FOG_COLOR[1], FOG_COLOR[2], 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    // Pass A: Sky backdrop (depth test disabled so 3D scene draws on top)
+    // المرحلة أ: رسم خلفية السماء (مع تعطيل اختبار العمق حتى يُرسم المشهد ثلاثي الأبعاد فوقها)
     gl.disable(gl.DEPTH_TEST);
     gl.depthMask(false);
     gl.useProgram(skyProgram);
@@ -2471,7 +2468,7 @@
     gl.uniform1f(skyLoc.uSunOffset, Math.sin(effYaw));
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-    // Pass B: Infinite ground grid snapped to 4m increments around the camera follow point
+    // المرحلة ب: رسم الشبكة الأرضية اللانهائية المثبتة بمضاعفات 4 متر حول نقطة تتبع الكاميرا
     gl.enable(gl.DEPTH_TEST);
     gl.depthMask(true);
     gl.useProgram(gridProgram);
@@ -2488,7 +2485,7 @@
     gl.uniform3fv(gridLoc.uFogColor, FOG_COLOR);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-    // Pass C: Static neighborhood boxes, robot ground shadow, and articulated robot
+    // المرحلة ج: رسم مجسمات الحيّ السكني، ظل الروبوت الأرضي، ثم الروبوت المفصلي
     gl.useProgram(meshProgram);
     gl.bindBuffer(gl.ARRAY_BUFFER, cubePosBuf);
     gl.enableVertexAttribArray(meshLoc.aPos);

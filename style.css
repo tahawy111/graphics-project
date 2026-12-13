@@ -1,6 +1,6 @@
 /* ==========================================================================
-   CSS Custom Properties (Design Tokens)
-   Defines the glassmorphic HUD palette, typography colors, and border radii.
+   متغيرات التصميم (Design Tokens)
+   تعريف ألوان الواجهة الزجاجية (Glassmorphism)، ألوان النصوص، والانحناءات.
    ========================================================================== */
 :root {
   --glass-bg: rgba(255, 255, 255, 0.74);
@@ -19,14 +19,14 @@
   --radius-card: 18px;
 }
 
-/* Global box-sizing reset so padding/borders don't expand element widths */
+/* ضبط حساب الحجم لجميع العناصر بحيث يشمل الـ padding والحدود */
 *,
 *::before,
 *::after {
   box-sizing: border-box;
 }
 
-/* Lock page to full-viewport non-scrolling layout with text selection disabled for drag/touch UX */
+/* تثبيت الصفحة بملء الشاشة بدون شريط تمرير ومنع تحديد النص أثناء السحب واللمس */
 html,
 body {
   margin: 0;
@@ -42,8 +42,9 @@ body {
 }
 
 /* ==========================================================================
-   WebGL Canvas
-   Fills the entire viewport; touch-action: none lets JS handle 1-finger orbit & 2-finger pinch.
+   لوحة الرسم WebGL Canvas
+   تملأ الشاشة بالكامل؛ و touch-action: none تمنع المتصفح من اعتراض اللمس
+   لكي تتعامل الجافاسكريبت مع تدوير الكاميرا والتكبير بإصبعين.
    ========================================================================== */
 #gl-canvas {
   position: fixed;
@@ -61,15 +62,15 @@ body {
 }
 
 /* ==========================================================================
-   HUD Overlay Container & Visibility Toggle
-   pointer-events: none lets mouse/touch pass through empty areas to the 3D canvas.
+   طبقة الواجهة العائمة (HUD) والتحكم في إظهارها/إخفائها
+   pointer-events: none تسمح بمرور النقرات عبر المساحات الفارغة إلى المشهد 3D.
    ========================================================================== */
 .ui-overlay {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 10;
-  /* Respect device safe areas (notches, home indicator) */
+  /* مراعاة المناطق الآمنة للشاشات ذات النوتش */
   padding:
     max(14px, env(safe-area-inset-top))
     max(16px, env(safe-area-inset-right))
@@ -80,7 +81,7 @@ body {
   justify-content: space-between;
 }
 
-/* Re-enable pointer events on interactive HUD widgets */
+/* إعادة تفعيل استقبال النقرات على عناصر الواجهة التفاعلية فقط */
 .ui-overlay button,
 .ui-overlay input,
 .ui-overlay .glass-chip,
@@ -91,7 +92,7 @@ body {
   pointer-events: auto;
 }
 
-/* When .ui-hidden is active (H key / eye button), smoothly fade out all .ui-hideable elements */
+/* عند تفعيل .ui-hidden (بزر H أو أيقونة العين)، تختفي العناصر القابلة للإخفاء بسلاسة */
 .ui-overlay.ui-hidden .ui-hideable {
   opacity: 0;
   visibility: hidden;
@@ -108,7 +109,7 @@ body {
 }
 
 /* ==========================================================================
-   Top Bar: Status Chips & Action Icon Buttons
+   الشريط العلوي: شارات الحالة وأزرار الأيقونات
    ========================================================================== */
 .top-bar {
   display: flex;
@@ -125,7 +126,7 @@ body {
   gap: 8px;
 }
 
-/* Frosted-glass pill badge used for brand, selected part, and walk status */
+/* شارة زجاجية (Glassmorphic Pill) لعرض الاسم والجزء المحدد وحالة المشي */
 .glass-chip {
   display: inline-flex;
   align-items: center;
@@ -166,7 +167,7 @@ body {
   color: var(--accent);
 }
 
-/* Status dot turns green with a glow when robot is moving or auto-walking */
+/* نقطة الحالة تتحول للأخضر المتوهج أثناء حركة الروبوت أو المشي التلقائي */
 .walk-dot {
   width: 8px;
   height: 8px;
@@ -187,7 +188,7 @@ body {
   flex-shrink: 0;
 }
 
-/* Circular glass icon button (Shortcuts, Reset Camera, Fullscreen, Hide UI) */
+/* زر دائري زجاجي للأيقونات (الاختصارات، إعادة الكاميرا، ملء الشاشة، إخفاء الواجهة) */
 .icon-btn {
   width: 38px;
   height: 38px;
@@ -226,7 +227,7 @@ body {
   border-color: transparent;
 }
 
-/* Swap SVG icons based on fullscreen and UI-hidden body/overlay classes */
+/* تبديل أيقونات ملء الشاشة وإخفاء الواجهة تلقائيًا حسب الكلاسات المضافة */
 .icon-compress,
 .icon-eye-off {
   display: none;
@@ -249,7 +250,7 @@ body {
 }
 
 /* ==========================================================================
-   Collapsible Part-Scaling Panel (Top-Left)
+   لوحة تغيير حجم الأجزاء القابلة للطي (أعلى اليسار)
    ========================================================================== */
 .scale-panel-wrap {
   position: fixed;
@@ -290,7 +291,7 @@ body {
   transition: transform 0.2s ease;
 }
 
-/* Rotate chevron 90deg when panel is expanded */
+/* تدوير السهم الصغير 90 درجة عند فتح القائمة */
 .scale-panel-wrap.open .scale-toggle-pill .chevron {
   transform: rotate(90deg);
 }
@@ -351,7 +352,7 @@ body {
   align-items: center;
 }
 
-/* Tabular figures prevent width jitter as slider values update */
+/* استخدام أرقام ثابتة العرض لمنع اهتزاز النص أثناء تحريك المنزلق */
 .scale-row-top output {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
@@ -366,7 +367,7 @@ body {
 }
 
 /* ==========================================================================
-   Bottom Control Dock (Joint Controls, Side Toggles, Walk & Reset)
+   شريط التحكم السفلي (أزرار المفاصل، تبديل الجانب L/R، المشي، وإعادة الضبط)
    ========================================================================== */
 .control-dock {
   align-self: center;
@@ -380,7 +381,7 @@ body {
   padding: 10px 14px;
 }
 
-/* Mobile-only sheet bar (hidden on desktop) */
+/* شريط السحب والتبويبات يظهر في وضع الموبايل الطولي فقط */
 .sheet-bar {
   display: none;
 }
@@ -415,7 +416,7 @@ body {
   color: var(--text-muted);
 }
 
-/* L / R segmented toggle for Arms, Elbows, and Legs */
+/* زر التبديل بين الجانب الأيسر L والأيمن R للذراعين والمرفقين والساقين */
 .side-toggle {
   display: inline-flex;
   background: rgba(15, 23, 42, 0.08);
@@ -452,7 +453,7 @@ body {
   gap: 5px;
 }
 
-/* Holdable joint-control buttons (head turn, arm raise/lower, etc.) */
+/* أزرار التحكم المستمر في المفاصل (تستجيب للضغط المطول) */
 .ctrl-btn {
   width: 36px;
   height: 32px;
@@ -525,7 +526,7 @@ body {
   background: var(--accent-hover);
 }
 
-/* Turns orange while auto-walk is active */
+/* يتحول لون زر المشي إلى البرتقالي أثناء تفعيل المشي التلقائي */
 .walk-btn.walking {
   background: #ea580c;
   box-shadow: 0 4px 14px rgba(234, 88, 12, 0.35);
@@ -544,8 +545,8 @@ body {
 }
 
 /* ==========================================================================
-   Hover Tooltip for 3D Part Picking
-   Positioned dynamically via CSS transform in JS.
+   تلميح الأجزاء العائم (Tooltip) عند تمرير الماوس على الروبوت
+   يتم تحريكه ديناميكيًا عبر transform من الجافاسكريبت.
    ========================================================================== */
 .part-tooltip {
   position: fixed;
@@ -571,7 +572,7 @@ body {
 }
 
 /* ==========================================================================
-   Keyboard & Mouse Shortcuts Modal
+   نافذة اختصارات لوحة المفاتيح والماوس
    ========================================================================== */
 .shortcuts-modal {
   position: fixed;
@@ -654,8 +655,8 @@ body {
 }
 
 /* ==========================================================================
-   Directional Pad (D-Pad) — Floating & Compact Variants
-   3x3 CSS Grid cross layout with tactile dark-metallic styling.
+   لوحة الأسهم الاتجاهية (D-Pad) — النسخة العائمة والمدمجة
+   شبكة 3x3 بتصميم معدني داكن شبيه بذراع التحكم.
    ========================================================================== */
 .dpad-floating {
   position: fixed;
@@ -664,7 +665,7 @@ body {
   z-index: 12;
 }
 
-/* Compact D-pad inside the dock is hidden on desktop; shown only in mobile portrait */
+/* النسخة المدمجة داخل الشريط السفلي تختفي على الكمبيوتر وتظهر فقط في وضع الموبايل الطولي */
 .dpad-group {
   display: none;
 }
@@ -701,7 +702,7 @@ body {
   transition: transform 0.08s ease, filter 0.14s ease, background 0.14s ease;
 }
 
-/* Grid placement for each arm of the cross */
+/* توزيع أذرع الـ D-Pad في شبكة 3x3 */
 .dpad-up {
   grid-column: 2;
   grid-row: 1;
@@ -762,7 +763,7 @@ body {
   height: 15px;
 }
 
-/* Center dot glows green when auto-walk is active */
+/* الدائرة الوسطى تضيء بالأخضر عند تفعيل المشي التلقائي */
 .dpad-center.walking .dpad-center-dot {
   background: radial-gradient(circle at 35% 35%, #4ade80, #16a34a);
   box-shadow: 0 0 10px rgba(74, 222, 128, 0.7), inset 0 1px 2px rgba(255, 255, 255, 0.35);
@@ -772,7 +773,7 @@ body {
   filter: brightness(1.16);
 }
 
-/* Pressed state synced with keyboard WASD/Arrows and touch swipe */
+/* حالة الضغط تتزامن مع أزرار لوحة المفاتيح WASD/الأسهم والسحب باللمس */
 .dpad-btn:active,
 .dpad-btn.is-pressed {
   filter: brightness(1.25);
@@ -794,10 +795,10 @@ body {
 }
 
 /* ==========================================================================
-   Responsive Breakpoints
+   نقاط التجاوب للشاشات المختلفة (Responsive Breakpoints)
    ========================================================================== */
 
-/* Medium / Tablet widths: align dock to bottom-right so it clears the floating D-pad */
+/* الشاشات المتوسطة / التابلت: محاذاة الشريط السفلي لليمين حتى لا يتداخل مع الـ D-Pad */
 @media (min-width: 768px) and (max-width: 980px) {
   .control-dock {
     align-self: flex-end;
@@ -805,7 +806,7 @@ body {
   }
 }
 
-/* Mobile Portrait: convert dock into a collapsible tabbed bottom sheet with inline D-pad */
+/* الموبايل في الوضع الطولي: تحويل الشريط السفلي إلى Bottom Sheet بتبويبات وD-Pad مدمج */
 @media (max-width: 767px) and (orientation: portrait) {
   .dpad-floating {
     display: none;
@@ -842,7 +843,7 @@ body {
     height: 34px;
   }
 
-  /* Move Scale panel to top-right below action buttons */
+  /* نقل لوحة الحجم إلى أعلى اليمين أسفل أزرار الإجراءات */
   .scale-panel-wrap {
     left: auto;
     right: max(10px, env(safe-area-inset-right));
@@ -953,7 +954,7 @@ body {
   }
 }
 
-/* Short-height / Mobile Landscape: dock becomes a compact 2-column vertical sidebar on the right */
+/* الشاشات القصيرة / وضع الموبايل الأفقي: يتحول شريط التحكم إلى قائمة جانبية من عمودين على اليمين */
 @media (max-height: 560px) and (orientation: landscape),
        (min-width: 768px) and (max-width: 1040px) and (max-height: 700px) {
   .control-dock {
