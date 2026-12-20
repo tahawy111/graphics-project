@@ -12,7 +12,7 @@
 
   const canvas = document.getElementById("gl-canvas");
   const gl = canvas.getContext("webgl", {
-    antialias: !isTouchDevice,
+    antialias: true,
     alpha: false,
     stencil: true,
     powerPreference: "high-performance",
@@ -25,6 +25,15 @@
 
   // تفعيل دعم فهارس UINT32 في WebGL 1.0 لعرض مجسمات السيارات عالية التفاصيل
   const uintExt = gl.getExtension("OES_element_index_uint");
+
+  // تفعيل Anisotropic Filtering (إن وُجد) لزيادة وضوح الأسفلت والطرق وعلامات الأرضية من الزوايا المائلة بدون التأثير على الأداء
+  const anisoExt =
+    gl.getExtension("EXT_texture_filter_anisotropic") ||
+    gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic") ||
+    gl.getExtension("MOZ_EXT_texture_filter_anisotropic");
+  const maxAniso = anisoExt
+    ? Math.min(4, gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1)
+    : 1;
 
   // =========================================================================
   // 2. مكتبة رياضيات المصفوفات 4×4 (Column-Major لـ WebGL)
@@ -729,8 +738,13 @@
   const BLACK = [0, 0, 0];
   const WHITE = [1, 1, 1];
   let blendEnabled = false;
+  let lastUseTex = -1;
+  let lastGloss = -1;
+  let lastAlpha = -1;
+  let lastAlphaCutoff = -1;
   let camFwdX = 0;
   let camFwdZ = -1;
+  const staticCarCache = new Map();
 
   // فحص سريع لإخفاء العناصر الواقعة خلف الكاميرا أو خارج مدى الرؤية (Frustum + Distance Culling)
   function isPointVisible(px, pz, radius = 6, maxDist = 100) {
@@ -748,21 +762,34 @@
       if (needsBlend) gl.enable(gl.BLEND);
       else gl.disable(gl.BLEND);
     }
-    const useTex = Boolean(opts && opts.tex);
-    const tex = useTex ? opts.tex : whiteTex;
+    const useTex = opts && opts.tex ? 1.0 : 0.0;
+    const tex = useTex > 0.5 ? opts.tex : whiteTex;
     if (activeTex !== tex) {
       activeTex = tex;
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, tex);
     }
-    gl.uniform1i(meshLocs.uTex, 0);
-    gl.uniform1f(meshLocs.uUseTex, useTex ? 1.0 : 0.0);
-    gl.uniform1f(meshLocs.uGloss, opts && opts.gloss ? opts.gloss : 0.0);
+    if (useTex !== lastUseTex) {
+      lastUseTex = useTex;
+      gl.uniform1f(meshLocs.uUseTex, useTex);
+    }
+    const gloss = opts && opts.gloss ? opts.gloss : 0.0;
+    if (gloss !== lastGloss) {
+      lastGloss = gloss;
+      gl.uniform1f(meshLocs.uGloss, gloss);
+    }
+    if (alpha !== lastAlpha) {
+      lastAlpha = alpha;
+      gl.uniform1f(meshLocs.uAlpha, alpha);
+    }
+    const cutoff = opts && opts.alphaCutoff ? opts.alphaCutoff : 0.0;
+    if (cutoff !== lastAlphaCutoff) {
+      lastAlphaCutoff = cutoff;
+      gl.uniform1f(meshLocs.uAlphaCutoff, cutoff);
+    }
     gl.uniformMatrix4fv(meshLocs.uModel, false, modelMat);
     gl.uniform3fv(meshLocs.uColor, color);
     gl.uniform3fv(meshLocs.uEmissive, emissive);
-    gl.uniform1f(meshLocs.uAlpha, alpha);
-    gl.uniform1f(meshLocs.uAlphaCutoff, opts && opts.alphaCutoff ? opts.alphaCutoff : 0.0);
     gl.drawElements(gl.TRIANGLES, geo.count, geo.idxType || gl.UNSIGNED_SHORT, 0);
   }
 
@@ -791,11 +818,20 @@
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    const isPot = (w & (w - 1)) === 0 && (h & (h - 1)) === 0;
+    if (isPot) {
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    } else {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    }
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    const wrap = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+    const wrap = isPot && repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE;
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+    if (anisoExt && maxAniso > 1) {
+      gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
+    }
     return tex;
   }
 
@@ -1091,10 +1127,19 @@
       gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      const isPot = (img.width & (img.width - 1)) === 0 && (img.height & (img.height - 1)) === 0;
+      if (isPot && img.width > 0 && img.height > 0) {
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      } else {
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      }
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      if (anisoExt && maxAniso > 1) {
+        gl.texParameterf(gl.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, maxAniso);
+      }
       if (revokeOnLoad) URL.revokeObjectURL(urlOrBlobUrl);
     };
     img.src = urlOrBlobUrl;
@@ -1591,6 +1636,7 @@
       waypoints: [],
       wpIndex: 0,
       shifting: false,
+      recovery: { active: false, dir: -1, steer: 0, timer: 0, moved: 0, attempts: 0 },
     },
 
     // حالة التصادم والرسائل
@@ -1644,12 +1690,10 @@
 
     camBtns: Array.from(document.querySelectorAll(".cam-btn")),
     bayBtns: Array.from(document.querySelectorAll(".bay-btn")),
-    steeringPad: document.getElementById("steering-wheel-pad"),
-    steeringWheel: document.getElementById("steering-wheel"),
-    gearShifter: document.getElementById("gear-shifter"),
-    shiftBtns: Array.from(document.querySelectorAll("[data-set-gear]")),
-    pedalBrake: document.getElementById("pedal-brake"),
-    pedalGas: document.getElementById("pedal-gas"),
+    btnSteerLeft: document.getElementById("btn-steer-left"),
+    btnSteerRight: document.getElementById("btn-steer-right"),
+    btnDriveForward: document.getElementById("btn-drive-forward"),
+    btnDriveBackward: document.getElementById("btn-drive-backward"),
 
     btnEnginePower: document.getElementById("btn-engine-power"),
     btnSound: document.getElementById("btn-sound"),
@@ -1727,20 +1771,16 @@
 
     // الوضع الليلي
     document.body.classList.toggle("night-mode", state.nightMode);
-
-    // مزامنة ناقل الحركة (D / R)
-    if (ui.gearShifter) {
-      ui.gearShifter.setAttribute("data-gear", state.driveGear);
-    }
-    for (const btn of ui.shiftBtns) {
-      btn.classList.toggle("active", btn.dataset.setGear === state.driveGear);
-    }
   }
 
+  const lastHud = { kmh: -1, gear: "", gearCls: "", spots: "", statusCls: "", statusText: "" };
   function updateTelemetryHUD() {
     const absSpeed = Math.abs(state.car.speed);
     const kmh = Math.round(absSpeed * 4.2);
-    ui.speedLabel.textContent = `${kmh} km/h`;
+    if (kmh !== lastHud.kmh) {
+      lastHud.kmh = kmh;
+      ui.speedLabel.textContent = `${kmh} km/h`;
+    }
 
     let gear = "P";
     let gearCls = "gear-p";
@@ -1754,34 +1794,55 @@
       gear = "R";
       gearCls = "gear-r";
     }
-    ui.gearBadge.textContent = gear;
-    ui.gearBadge.className = `gear-badge ${gearCls}`;
+    if (gear !== lastHud.gear) {
+      lastHud.gear = gear;
+      ui.gearBadge.textContent = gear;
+    }
+    if (gearCls !== lastHud.gearCls) {
+      lastHud.gearCls = gearCls;
+      ui.gearBadge.className = `gear-badge ${gearCls}`;
+    }
 
     // حساب عدد المواقف الفارغة (يتغير فور نجاح ركن سيارة اللاعب!)
     const freeCount = VACANT_BAYS.length - (state.parkedBayId ? 1 : 0);
-    ui.spotsLabel.textContent = `${freeCount} / ${PARKING_BAYS.length} Free`;
+    const spotsText = `${freeCount} / ${PARKING_BAYS.length} Free`;
+    if (spotsText !== lastHud.spots) {
+      lastHud.spots = spotsText;
+      ui.spotsLabel.textContent = spotsText;
+    }
 
-    // شارة الحالة الرئيسية
-    ui.statusChip.className = "glass-chip status-chip";
+    // شارة الحالة الرئيسية (تحديث الـ DOM عند التغيّر فقط لمنع التقطيع)
+    let statusCls = "glass-chip status-chip";
+    let statusText = "Ready";
     if (state.collisionTimer > 0) {
-      ui.statusChip.classList.add(state.collisionText === "Gate Closed" ? "is-gate" : "is-collision");
-      ui.statusLabel.textContent = state.collisionText || "Collision!";
+      statusCls += state.collisionText === "Gate Closed" ? " is-gate" : " is-collision";
+      statusText = state.collisionText || "Collision!";
     } else if (state.autoPark.active) {
-      ui.statusChip.classList.add("is-autoparking");
-      const curWp = state.autoPark.waypoints[state.autoPark.wpIndex];
-      const prefix = curWp && curWp.gear === "R" ? "Reversing Out" : "Auto-Parking";
-      ui.statusLabel.textContent = `${prefix} → ${state.autoPark.bayId}`;
+      statusCls += " is-autoparking";
+      if (state.autoPark.recovery && state.autoPark.recovery.active) {
+        statusText = state.autoPark.recovery.dir < 0 ? "Reversing (Clearance)" : "Adjusting Forward";
+      } else {
+        const curWp = state.autoPark.waypoints[state.autoPark.wpIndex];
+        const prefix = curWp && curWp.gear === "R" ? "Reversing Out" : "Auto-Parking";
+        statusText = `${prefix} → ${state.autoPark.bayId}`;
+      }
     } else if (state.parkedBayId) {
-      ui.statusChip.classList.add("is-parked");
-      ui.statusLabel.textContent = `Parked in ${state.parkedBayId} ✓`;
+      statusCls += " is-parked";
+      statusText = `Parked in ${state.parkedBayId} ✓`;
     } else if (absSpeed > 0.18) {
-      ui.statusChip.classList.add("is-driving");
-      ui.statusLabel.textContent = "Driving";
+      statusCls += " is-driving";
+      statusText = "Driving";
     } else if (!state.gateOpen && state.car.z > LOT.gateZ) {
-      ui.statusChip.classList.add("is-gate");
-      ui.statusLabel.textContent = "Gate Closed";
-    } else {
-      ui.statusLabel.textContent = "Ready";
+      statusCls += " is-gate";
+      statusText = "Gate Closed";
+    }
+    if (statusCls !== lastHud.statusCls) {
+      lastHud.statusCls = statusCls;
+      ui.statusChip.className = statusCls;
+    }
+    if (statusText !== lastHud.statusText) {
+      lastHud.statusText = statusText;
+      ui.statusLabel.textContent = statusText;
     }
   }
 
@@ -2281,15 +2342,61 @@
     state.autoPark.waypoints = [];
     state.autoPark.wpIndex = 0;
     state.autoPark.shifting = false;
+    state.autoPark.recovery = { active: false, dir: -1, steer: 0, timer: 0, moved: 0, attempts: 0 };
     syncHUDButtons();
     if (!silent) {
       showToast("Auto-Park cancelled — manual control active", "info", 1800);
     }
   }
 
+  /** تفحص المسافة الخالية أمام أو خلف السيارة على قوس دائري وفق نموذج الدراجة قبل التحرك. */
+  function probeArcClearance(x, z, yaw, steer, dir, maxDist = 2.8, step = 0.45) {
+    let cx = x;
+    let cz = z;
+    let cy = yaw;
+    let traveled = 0;
+    const steps = Math.ceil(maxDist / step);
+    for (let i = 0; i < steps; i++) {
+      const ds = Math.min(step, maxDist - traveled);
+      cy = cy + ((dir * ds) / CAR_SPECS.wheelbase) * Math.tan(steer);
+      cx = cx - Math.sin(cy) * dir * ds;
+      cz = cz - Math.cos(cy) * dir * ds;
+      const hit = findCollision(cx, cz, cy);
+      if (hit && !(hit.isGate && state.gateOpen)) {
+        return { hit, clearDist: traveled };
+      }
+      traveled += ds;
+    }
+    return { hit: null, clearDist: traveled };
+  }
+
+  /** تختار أفضل زاوية التفاف للخروج بالرجوع أو للأمام لتوفير أكبر مساحة دوران متاحة. */
+  function pickBestEscapeArc(car, dir, desiredSteerSign) {
+    const sign = desiredSteerSign >= 0 ? 1 : -1;
+    const candidates = [
+      sign * CAR_SPECS.maxSteer,
+      0,
+      -sign * CAR_SPECS.maxSteer,
+      sign * 0.35,
+      -sign * 0.35,
+    ];
+    let bestSteer = candidates[0];
+    let bestDist = -1;
+    for (const s of candidates) {
+      const res = probeArcClearance(car.x, car.z, car.yaw, s, dir, 4.2, 0.45);
+      // أفضلية طفيفة للاتجاه المرغوب عند تساوي المسافة
+      const score = res.clearDist + (Math.sign(s) === sign ? 0.08 : 0);
+      if (score > bestDist) {
+        bestDist = score;
+        bestSteer = s;
+      }
+    }
+    return { steer: bestSteer, clearDist: bestDist };
+  }
+
   /**
    * تبني مسار ركن ذكي ثنائي الغيار (رجوع للخلف R + قيادة للأمام D):
-   * - إذا كانت السيارة خارج الجراج: تدخل عبر البوابة في مسار أمامي D.
+   * - إذا كانت السيارة خارج الجراج أو على الشارع الممتد: تدخل عبر البوابة في مسار أمامي D.
    * - إذا كانت داخل موقف أو وسط الساحة: ترجع بظهرها أولًا (R) إلى محور الساحة الجنوبي
    *   المفتوح (z ≈ 7.6) لتنتهي ومقدمتها متجهة شمالًا، ثم تتبع المسار الأمامي المضمون
    *   AUTOPARK_PATHS نحو الموقف الجديد بدون أي تصادم أو دوران زائد.
@@ -2300,7 +2407,13 @@
 
     // 1) الدخول من خارج الجراج أو من الشارع الرئيسي الممتد عبر البوابة (غيار أمامي D)
     if (car.z > LOT.gateZ - 2.0) {
-      if (car.z > 20.5 && Math.abs(car.x) > 1.2) {
+      if (car.z > 21.5 && Math.abs(car.x) > 5.5) {
+        if (Math.abs(car.x) > 22.0) {
+          waypoints.push({ x: car.x * 0.35, z: 31.0, gear: "D" });
+        }
+        waypoints.push({ x: 0.0, z: 29.0, gear: "D" });
+        waypoints.push({ x: 0.0, z: 20.5, gear: "D" });
+      } else if (car.z > 20.5 && Math.abs(car.x) > 1.2) {
         waypoints.push({ x: 0.0, z: 25.0, gear: "D" });
         waypoints.push({ x: 0.0, z: 20.0, gear: "D" });
       }
@@ -2315,24 +2428,19 @@
     }
 
     // 2) السيارة داخل الجراج: الرجوع بظهرها (R) لمحور الساحة الجنوبي المفتوح
-    // نُميل المؤخرة عكس اتجاه الموقف المستهدف حتى تتجه مقدمة السيارة تلقائيًا نحو الهدف
     const targetBay = BAY_MAP[bayId];
     const hubX = targetBay.x > 0 ? -1.6 : 1.6;
 
     if (car.z < -5.2 && Math.cos(car.yaw) > 0.2) {
-      // الصف الشمالي: رجوع مستقيم حتى تتجاوز N1/N3 و E1/W1، ثم ارتداد ناعم نحو hubX
       waypoints.push({ x: car.x, z: 0.2, gear: "R" });
       waypoints.push({ x: hubX, z: 7.6, gear: "R" });
     } else if (car.x < -7.5 && Math.sin(car.yaw) > 0.2) {
-      // الصف الغربي: رجوع مستقيم شرقًا بعيدًا عن W1، ثم ارتداد نحو hubX
       waypoints.push({ x: -5.2, z: car.z, gear: "R" });
       waypoints.push({ x: hubX, z: 7.6, gear: "R" });
     } else if (car.x > 7.5 && Math.sin(car.yaw) < -0.2) {
-      // الصف الشرقي: رجوع مستقيم غربًا بعيدًا عن E1، ثم ارتداد نحو hubX
       waypoints.push({ x: 5.2, z: car.z, gear: "R" });
       waypoints.push({ x: hubX, z: 7.6, gear: "R" });
     } else if (car.z < 5.5) {
-      // أي موضع آخر داخل الساحة: تراجع آمن نحو نقطة الانطلاق المفتوحة للحصول على مدى انعطاف كافٍ
       waypoints.push({ x: hubX, z: 7.6, gear: "R" });
     }
 
@@ -2363,17 +2471,32 @@
     state.collisionTimer = 0;
 
     const waypoints = buildAutoParkWaypoints(bayId);
-    const startsInReverse = waypoints.length > 0 && waypoints[0].gear === "R";
+    let startsInReverse = waypoints.length > 0 && waypoints[0].gear === "R";
 
     state.autoPark.active = true;
     state.autoPark.bayId = bayId;
     state.autoPark.waypoints = waypoints;
     state.autoPark.wpIndex = 0;
     state.autoPark.shifting = false;
+    state.autoPark.recovery = { active: false, dir: -1, steer: 0, timer: 0, moved: 0, attempts: 0 };
+
+    // فحص استباقي: لو كانت السيارة متوقفة مباشرةً أمام عائق وأول خطوة للأمام، ترجع للخلف تلقائيًا لتوفير مساحة دوران!
+    if (!startsInReverse && waypoints.length > 0) {
+      const fwdProbe = probeArcClearance(state.car.x, state.car.z, state.car.yaw, 0, 1, 2.3, 0.4);
+      const revProbe = probeArcClearance(state.car.x, state.car.z, state.car.yaw, 0, -1, 1.8, 0.4);
+      if (fwdProbe.hit && fwdProbe.clearDist < 2.2 && revProbe.clearDist >= 1.2) {
+        const nextWp = waypoints[0];
+        const desiredAngle = Math.atan2(-(nextWp.x - state.car.x), -(nextWp.z - state.car.z));
+        const sign = shortestAngleDiff(state.car.yaw, desiredAngle) >= 0 ? -1 : 1;
+        const esc = pickBestEscapeArc(state.car, -1, sign);
+        state.autoPark.recovery = { active: true, dir: -1, steer: esc.steer, timer: 0, moved: 0, attempts: 1 };
+        startsInReverse = true;
+      }
+    }
 
     syncHUDButtons();
     showToast(
-      startsInReverse ? `Reversing out → Bay ${bayId}...` : `Auto-Parking into Bay ${bayId}...`,
+      startsInReverse ? `Reversing for clearance → Bay ${bayId}...` : `Auto-Parking into Bay ${bayId}...`,
       "info",
       2400
     );
@@ -2438,112 +2561,180 @@
     let brakeHeld = false;
 
     if (state.autoPark.active) {
-      // منطق القيادة الذاتية ثنائي الغيار (Pure-Pursuit للأمام D وللخلف R)
+      // منطق القيادة الذاتية ثنائي الغيار (Pure-Pursuit للأمام D وللخلف R) + استعادة ذكية أمام العوائق
       const bay = BAY_MAP[state.autoPark.bayId];
-      const wp = state.autoPark.waypoints[state.autoPark.wpIndex];
-      const isReverse = wp.gear === "R";
-      const dx = wp.x - car.x;
-      const dz = wp.z - car.z;
-      const dist = Math.hypot(dx, dz);
-      const isFinalWp = state.autoPark.wpIndex === state.autoPark.waypoints.length - 1;
-      const desiredTravelAngle = Math.atan2(-dx, -dz);
-      const reachRadius = isReverse ? 1.15 : 1.55;
-      // حماية ضد الدوران المتكرر حول نقطة وسيطة قريبة جدًا من جانب السيارة
-      const passedMidWp =
-        !isFinalWp &&
-        !isReverse &&
-        dist < 4.8 &&
-        Math.abs(shortestAngleDiff(car.yaw, desiredTravelAngle)) > 1.25;
+      const rec = state.autoPark.recovery;
 
-      // الانتظار قليلًا أمام البوابة حتى تفتح بدرجة آمنة
-      const waitingForGate = car.z > LOT.gateZ + 0.5 && car.z < LOT.gateZ + 4.2 && state.gateAngle < 1.0;
-
-      // وقفة فرملة ناعمة عند التبديل بين غيار الرجوع (R) وغيار القيادة (D)
-      const needsShiftPause = (isReverse && car.speed > 0.15) || (!isReverse && car.speed < -0.15);
-
-      if (waitingForGate) {
-        brakeHeld = true;
-        car.braking = true;
-        car.speed = lerp(car.speed, 0, clamp(dt * 8, 0, 1));
-      } else if (needsShiftPause) {
-        state.autoPark.shifting = true;
-        car.braking = true;
-        car.reversing = false;
-        car.steerAngle = lerp(car.steerAngle, 0, clamp(dt * 6, 0, 1));
-        car.speed = lerp(car.speed, 0, clamp(dt * 9, 0, 1));
-        if (Math.abs(car.speed) < 0.08) car.speed = 0;
-      } else if (!isFinalWp && (dist < reachRadius || passedMidWp)) {
-        state.autoPark.shifting = false;
-        state.autoPark.wpIndex += 1;
-      } else if (isFinalWp && dist < 0.24) {
-        // الوصول النهائي وتثبيت السيارة بدقة داخل الموقف
-        car.x = lerp(car.x, bay.x, 0.65);
-        car.z = lerp(car.z, bay.z, 0.65);
-        car.yaw = bay.heading;
-        car.speed = 0;
-        car.steerAngle = lerp(car.steerAngle, 0, 0.6);
-        car.braking = true;
-        car.reversing = false;
-        state.autoPark.active = false;
-        state.autoPark.shifting = false;
-        state.parkedBayId = bay.id;
-        state.wasParked = true;
-        soundEngine.playParkSuccess();
-        syncHUDButtons();
-        showToast(`Parked Successfully in Bay ${bay.id}! ✓`, "success", 3600);
-      } else {
-        state.autoPark.shifting = false;
-
-        if (isReverse) {
-          // في غيار الرجوع (R): نوجه مؤخرة السيارة (yaw + PI) نحو النقطة،
-          // ونعكس إشارة المقود لأن السرعة السالبة في نموذج الدراجة تعكس اتجاه الدوران.
-          const rearErr = shortestAngleDiff(car.yaw + Math.PI, desiredTravelAngle);
-          const targetSteer = clamp(-rearErr * 1.9, -CAR_SPECS.maxSteer, CAR_SPECS.maxSteer);
-          car.steerAngle = lerp(car.steerAngle, targetSteer, clamp(dt * 7.5, 0, 1));
-
-          let targetSpeed = -clamp(dist * 1.3, 1.4, 3.2);
-          if (Math.abs(rearErr) > 0.65) targetSpeed = Math.max(targetSpeed, -1.8);
-          car.speed = lerp(car.speed, targetSpeed, clamp(dt * 3.8, 0, 1));
-          car.braking = false;
-          car.reversing = true;
-        } else {
-          // في غيار القيادة (D): نوجه مقدمة السيارة نحو النقطة ونمحاذيها تدريجيًا مع زاوية الموقف
-          let desiredHeading = desiredTravelAngle;
-          if (isFinalWp && dist < 2.2) {
-            const blend = clamp((2.2 - dist) / 2.2, 0, 0.65);
-            desiredHeading = desiredHeading + shortestAngleDiff(desiredHeading, bay.heading) * blend;
-          }
-          const angleErr = shortestAngleDiff(car.yaw, desiredHeading);
-          const targetSteer = clamp(angleErr * 1.9, -CAR_SPECS.maxSteer, CAR_SPECS.maxSteer);
-          car.steerAngle = lerp(car.steerAngle, targetSteer, clamp(dt * 7.5, 0, 1));
-
-          // سرعة أبطأ عند المنعطفات الحادة وعند الاقتراب النهائي من الموقف
-          let targetSpeed = isFinalWp ? clamp(dist * 1.45, 0.75, 3.6) : 4.2;
-          if (Math.abs(angleErr) > 0.65) targetSpeed = Math.min(targetSpeed, 1.9);
-          car.speed = lerp(car.speed, targetSpeed, clamp(dt * 3.5, 0, 1));
-          car.braking = isFinalWp && dist < 1.3;
+      // أ) وضع الاستعادة التلقائية (3-Point Turn): الرجوع أو التقدم قليلًا لإفساح مجال للدوران وتفادي العائق
+      if (rec && rec.active) {
+        const needsRecPause = (rec.dir < 0 && car.speed > 0.15) || (rec.dir > 0 && car.speed < -0.15);
+        if (needsRecPause) {
+          state.autoPark.shifting = true;
+          car.braking = true;
           car.reversing = false;
-        }
-
-        // تحديث الموضع والاتجاه (نموذج الدراجة Bicycle Model)
-        const nextYaw = car.yaw + (car.speed / CAR_SPECS.wheelbase) * Math.tan(car.steerAngle) * dt;
-        const nextX = car.x - Math.sin(nextYaw) * car.speed * dt;
-        const nextZ = car.z - Math.cos(nextYaw) * car.speed * dt;
-
-        const hit = findCollision(nextX, nextZ, nextYaw);
-        if (hit && !hit.isGate) {
-          // حماية إضافية: توقف آمن إذا واجهت عائقًا غير متوقع
-          soundEngine.playCollision(clamp(Math.abs(car.speed) / 4.5, 0.45, 1.0));
-          car.speed = 0;
-          state.collisionTimer = 1.2;
-          state.collisionText = hit.name;
-          stopAutoPark(true);
-          showToast(`Auto-Park stopped near ${hit.name}`, "warning", 2400);
+          car.steerAngle = lerp(car.steerAngle, 0, clamp(dt * 6, 0, 1));
+          car.speed = lerp(car.speed, 0, clamp(dt * 10, 0, 1));
+          if (Math.abs(car.speed) < 0.08) car.speed = 0;
         } else {
-          car.x = nextX;
-          car.z = nextZ;
-          car.yaw = nextYaw;
-          car.wheelSpin -= (car.speed * dt) / CAR_SPECS.wheelRadius;
+          state.autoPark.shifting = false;
+          car.steerAngle = lerp(car.steerAngle, rec.steer, clamp(dt * 8, 0, 1));
+          car.speed = lerp(car.speed, rec.dir * 2.2, clamp(dt * 4.5, 0, 1));
+          car.braking = false;
+          car.reversing = rec.dir < 0;
+
+          const nextYaw = car.yaw + (car.speed / CAR_SPECS.wheelbase) * Math.tan(car.steerAngle) * dt;
+          const nextX = car.x - Math.sin(nextYaw) * car.speed * dt;
+          const nextZ = car.z - Math.cos(nextYaw) * car.speed * dt;
+          const escProbe = probeArcClearance(car.x, car.z, car.yaw, car.steerAngle, rec.dir, 0.95, 0.35);
+          const hit = findCollision(nextX, nextZ, nextYaw);
+
+          if ((hit && !(hit.isGate && state.gateOpen)) || (escProbe.hit && escProbe.clearDist < 0.75 && rec.moved >= 0.45)) {
+            // اكتملت مساحة التراجع الآمنة أو وصلنا لحافة العائق المقابل → نعيد حساب المسار نحو الموقف
+            car.speed = 0;
+            rec.active = false;
+            state.autoPark.waypoints = buildAutoParkWaypoints(bay.id);
+            state.autoPark.wpIndex = 0;
+          } else {
+            car.x = nextX;
+            car.z = nextZ;
+            car.yaw = nextYaw;
+            car.wheelSpin -= (car.speed * dt) / CAR_SPECS.wheelRadius;
+            rec.timer += dt;
+            rec.moved += Math.abs(car.speed) * dt;
+            if (rec.moved >= 2.8 || rec.timer >= 1.55) {
+              rec.active = false;
+              state.autoPark.waypoints = buildAutoParkWaypoints(bay.id);
+              state.autoPark.wpIndex = 0;
+            }
+          }
+        }
+      } else {
+        const wp = state.autoPark.waypoints[state.autoPark.wpIndex];
+        const isReverse = wp.gear === "R";
+        const dx = wp.x - car.x;
+        const dz = wp.z - car.z;
+        const dist = Math.hypot(dx, dz);
+        const isFinalWp = state.autoPark.wpIndex === state.autoPark.waypoints.length - 1;
+        const desiredTravelAngle = Math.atan2(-dx, -dz);
+        const reachRadius = isReverse ? 1.15 : 1.55;
+        // حماية ضد الدوران المتكرر حول نقطة وسيطة قريبة جدًا من جانب السيارة
+        const passedMidWp =
+          !isFinalWp &&
+          !isReverse &&
+          dist < 4.8 &&
+          Math.abs(shortestAngleDiff(car.yaw, desiredTravelAngle)) > 1.25;
+
+        // الانتظار قليلًا أمام البوابة حتى تفتح بدرجة آمنة
+        const waitingForGate = car.z > LOT.gateZ + 0.5 && car.z < LOT.gateZ + 4.2 && state.gateAngle < 1.0;
+
+        // وقفة فرملة ناعمة عند التبديل بين غيار الرجوع (R) وغيار القيادة (D)
+        const needsShiftPause = (isReverse && car.speed > 0.15) || (!isReverse && car.speed < -0.15);
+
+        if (waitingForGate) {
+          brakeHeld = true;
+          car.braking = true;
+          car.speed = lerp(car.speed, 0, clamp(dt * 8, 0, 1));
+        } else if (needsShiftPause) {
+          state.autoPark.shifting = true;
+          car.braking = true;
+          car.reversing = false;
+          car.steerAngle = lerp(car.steerAngle, 0, clamp(dt * 6, 0, 1));
+          car.speed = lerp(car.speed, 0, clamp(dt * 9, 0, 1));
+          if (Math.abs(car.speed) < 0.08) car.speed = 0;
+        } else if (!isFinalWp && (dist < reachRadius || passedMidWp)) {
+          state.autoPark.shifting = false;
+          state.autoPark.wpIndex += 1;
+        } else if (isFinalWp && dist < 0.24) {
+          // الوصول النهائي وتثبيت السيارة بدقة داخل الموقف
+          car.x = lerp(car.x, bay.x, 0.65);
+          car.z = lerp(car.z, bay.z, 0.65);
+          car.yaw = bay.heading;
+          car.speed = 0;
+          car.steerAngle = lerp(car.steerAngle, 0, 0.6);
+          car.braking = true;
+          car.reversing = false;
+          state.autoPark.active = false;
+          state.autoPark.shifting = false;
+          state.autoPark.recovery = { active: false, dir: -1, steer: 0, timer: 0, moved: 0, attempts: 0 };
+          state.parkedBayId = bay.id;
+          state.wasParked = true;
+          soundEngine.playParkSuccess();
+          syncHUDButtons();
+          showToast(`Parked Successfully in Bay ${bay.id}! ✓`, "success", 3600);
+        } else {
+          state.autoPark.shifting = false;
+
+          if (isReverse) {
+            const rearErr = shortestAngleDiff(car.yaw + Math.PI, desiredTravelAngle);
+            const targetSteer = clamp(-rearErr * 1.9, -CAR_SPECS.maxSteer, CAR_SPECS.maxSteer);
+            car.steerAngle = lerp(car.steerAngle, targetSteer, clamp(dt * 7.5, 0, 1));
+
+            let targetSpeed = -clamp(dist * 1.3, 1.4, 3.2);
+            if (Math.abs(rearErr) > 0.65) targetSpeed = Math.max(targetSpeed, -1.8);
+            car.speed = lerp(car.speed, targetSpeed, clamp(dt * 3.8, 0, 1));
+            car.braking = false;
+            car.reversing = true;
+          } else {
+            let desiredHeading = desiredTravelAngle;
+            if (isFinalWp && dist < 2.2) {
+              const blend = clamp((2.2 - dist) / 2.2, 0, 0.65);
+              desiredHeading = desiredHeading + shortestAngleDiff(desiredHeading, bay.heading) * blend;
+            }
+            const angleErr = shortestAngleDiff(car.yaw, desiredHeading);
+            const targetSteer = clamp(angleErr * 1.9, -CAR_SPECS.maxSteer, CAR_SPECS.maxSteer);
+            car.steerAngle = lerp(car.steerAngle, targetSteer, clamp(dt * 7.5, 0, 1));
+
+            let targetSpeed = isFinalWp ? clamp(dist * 1.45, 0.75, 3.6) : 4.2;
+            if (Math.abs(angleErr) > 0.65) targetSpeed = Math.min(targetSpeed, 1.9);
+            car.speed = lerp(car.speed, targetSpeed, clamp(dt * 3.5, 0, 1));
+            car.braking = isFinalWp && dist < 1.3;
+            car.reversing = false;
+          }
+
+          // تحديث الموضع والاتجاه (نموذج الدراجة Bicycle Model) مع استشعار استباقي للعوائق!
+          const nextYaw = car.yaw + (car.speed / CAR_SPECS.wheelbase) * Math.tan(car.steerAngle) * dt;
+          const nextX = car.x - Math.sin(nextYaw) * car.speed * dt;
+          const nextZ = car.z - Math.cos(nextYaw) * car.speed * dt;
+
+          const skipFinalProbe = isFinalWp && dist < 1.2;
+          const look = skipFinalProbe
+            ? { hit: null, clearDist: 2.0 }
+            : probeArcClearance(car.x, car.z, car.yaw, car.steerAngle, isReverse ? -1 : 1, isReverse ? 1.15 : 1.55, 0.35);
+          const hit = findCollision(nextX, nextZ, nextYaw);
+          const blockedHit = (hit && !hit.isGate) || (look.hit && !look.hit.isGate);
+
+          if (blockedHit) {
+            if (rec && rec.attempts < 7) {
+              // تفعيل مناورة الاستعادة التلقائية: رجوع للخلف (أو تقدم لو كانت راجعة) لإفساح مجال دوران
+              const escapeDir = isReverse ? 1 : -1;
+              const angleToWp = shortestAngleDiff(car.yaw, desiredTravelAngle);
+              const escapeSteerSign = isReverse ? (angleToWp >= 0 ? 1 : -1) : (angleToWp >= 0 ? -1 : 1);
+              const esc = pickBestEscapeArc(car, escapeDir, escapeSteerSign);
+              rec.attempts += 1;
+              rec.active = true;
+              rec.dir = escapeDir;
+              rec.steer = esc.steer;
+              rec.timer = 0;
+              rec.moved = 0;
+              car.speed = 0;
+              car.braking = true;
+              if (rec.attempts === 1) {
+                showToast("Reversing for turn space...", "info", 1800);
+              }
+            } else {
+              soundEngine.playCollision(clamp(Math.abs(car.speed) / 4.5, 0.45, 1.0));
+              car.speed = 0;
+              state.collisionTimer = 1.2;
+              state.collisionText = (hit && hit.name) || (look.hit && look.hit.name) || "Obstacle";
+              stopAutoPark(true);
+              showToast(`Auto-Park stopped near ${state.collisionText}`, "warning", 2400);
+            }
+          } else {
+            car.x = nextX;
+            car.z = nextZ;
+            car.yaw = nextYaw;
+            car.wheelSpin -= (car.speed * dt) / CAR_SPECS.wheelRadius;
+          }
         }
       }
     } else {
@@ -2711,22 +2902,7 @@
       }
     }
 
-    // 4) تدوير صورة الدركسيون على الشاشة لتتزامن مع زاوية العجلات الأمامية (يدوي أو Auto-Park)
-    if (ui.steeringWheel && ui.steeringWheel.style) {
-      const wheelDeg = (-car.steerAngle / CAR_SPECS.maxSteer) * 145;
-      ui.steeringWheel.style.transform = `rotate(${wheelDeg.toFixed(1)}deg)`;
-    }
-    if (ui.gearShifter) {
-      const activeGear = state.autoPark.active && state.autoPark.waypoints[state.autoPark.wpIndex]?.gear === "R"
-        ? "R"
-        : (state.autoPark.active ? "D" : state.driveGear);
-      ui.gearShifter.setAttribute("data-gear", activeGear);
-      for (const btn of ui.shiftBtns) {
-        btn.classList.toggle("active", btn.dataset.setGear === activeGear);
-      }
-    }
-
-    // 5) تحديث موضع الكاميرا حسب الوضع المختار (Orbit / Chase / Top)
+    // 4) تحديث موضع الكاميرا حسب الوضع المختار (Orbit / Chase / Top)
     updateCamera(dt);
     updateTelemetryHUD();
   }
@@ -3041,69 +3217,89 @@
         modelRoot = mat4Translate(modelRoot, -b.center[0], -b.min[1], -b.center[2]);
       }
 
-      const opaqueQueue = [];
-      const glassQueue = [];
+      let opaqueQueue;
+      let glassQueue;
+      const cached = !isPlayer ? staticCarCache.get(plateId) : null;
 
-      const collectNode = (nodeIdx, parentMat, spinChildren = false) => {
-        const node = activeModel.nodes[nodeIdx];
-        if (!node) return;
-        const name = node.name || "";
-        const isFrontWheel = isRealSedan
-          ? (name === "Wheel_LF" || name === "Wheel_RF")
-          : (name === "3DWheel Front L" || name === "3DWheel Front R" ||
-             name === "z28:Ani_Wheel_FL66" || name === "z28:Ani_Disc_Scale_FR11" ||
-             name === "untitled:Ani_Wheel_FL138" || name === "untitled:Ani_Disc_Scale_FR8");
-        const isRearWheel = isRealSedan
-          ? (name === "Wheel_LR" || name === "Wheel_RR")
-          : (name === "3DWheel Rear L" || name === "3DWheel Rear R" ||
-             name === "z28:Ani_Disc_Scale_BL11" || name === "z28:Ani_Disc_Scale_BR11" ||
-             name === "untitled:Ani_Wheel_BL150" || name === "untitled:Ani_Wheel_BR146");
-        const isAnyWheel = isFrontWheel || isRearWheel;
-        const isBodyRig = isRealSedan && name === "car.Body_119";
+      if (cached && cached.model === activeModel) {
+        // إعادة استخدام مصفوفات السيارات المركونة الثابتة بدون إعادة حساب 682 عقدة كل إطار!
+        opaqueQueue = cached.opaqueQueue;
+        glassQueue = cached.glassQueue;
+      } else {
+        opaqueQueue = [];
+        glassQueue = [];
 
-        let m = parentMat;
-        if (node.matrix) {
-          m = mat4Multiply(m, node.matrix);
-        } else {
-          if (node.translation) m = mat4Translate(m, node.translation[0], node.translation[1], node.translation[2]);
-          if (node.rotation) m = mat4Multiply(m, mat4FromQuat(node.rotation));
-          if (node.scale) m = mat4Scale(m, node.scale[0], node.scale[1], node.scale[2]);
-        }
+        const collectNode = (nodeIdx, parentMat, spinChildren = false) => {
+          const node = activeModel.nodes[nodeIdx];
+          if (!node) return;
+          const name = node.name || "";
+          const isFrontWheel = isRealSedan
+            ? (name === "Wheel_LF" || name === "Wheel_RF")
+            : (name === "3DWheel Front L" || name === "3DWheel Front R" ||
+               name === "z28:Ani_Wheel_FL66" || name === "z28:Ani_Disc_Scale_FR11" ||
+               name === "untitled:Ani_Wheel_FL138" || name === "untitled:Ani_Disc_Scale_FR8");
+          const isRearWheel = isRealSedan
+            ? (name === "Wheel_LR" || name === "Wheel_RR")
+            : (name === "3DWheel Rear L" || name === "3DWheel Rear R" ||
+               name === "z28:Ani_Disc_Scale_BL11" || name === "z28:Ani_Disc_Scale_BR11" ||
+               name === "untitled:Ani_Wheel_BL150" || name === "untitled:Ani_Wheel_BR146");
+          const isAnyWheel = isFrontWheel || isRearWheel;
+          const isBodyRig = isRealSedan && name === "car.Body_119";
 
-        let nextSpinChildren = false;
-        if (isAnyWheel) {
-          if (isFrontWheel) m = mat4RotateY(m, steerAngle);
-          m = mat4Scale(m, wheelsScale, wheelsScale, wheelsScale);
-          if (name.startsWith("3DWheel ")) {
-            // في SU7 و G63: الكليبر (SM_Brake_) طفل مباشر للعجلة، فنُدوّر الإطار والجنط والديسك فقط ليبقى الكليبر ثابتًا!
-            nextSpinChildren = true;
+          let m = parentMat;
+          if (node.matrix) {
+            m = mat4Multiply(m, node.matrix);
           } else {
-            m = mat4RotateX(m, -wheelSpin);
+            if (node.translation) m = mat4Translate(m, node.translation[0], node.translation[1], node.translation[2]);
+            if (node.rotation) m = mat4Multiply(m, mat4FromQuat(node.rotation));
+            if (node.scale) m = mat4Scale(m, node.scale[0], node.scale[1], node.scale[2]);
           }
-        } else if (spinChildren && !/SM_Brake_/i.test(name)) {
-          m = mat4RotateX(m, -wheelSpin);
-        } else if (isBodyRig) {
-          m = mat4RotateX(m, -pitch);
-          m = mat4RotateZ(m, -roll);
-          m = mat4Scale(m, bodyScale, bodyScale, bodyScale);
-        }
 
-        if (typeof node.mesh === "number") {
-          for (const prim of activeModel.meshes[node.mesh]) {
-            const mat = prim.matIdx >= 0 ? activeModel.materials[prim.matIdx] : null;
-            if (mat && mat.alphaMode === "BLEND") {
-              glassQueue.push({ prim, m, mat });
+          let nextSpinChildren = false;
+          if (isAnyWheel) {
+            if (isFrontWheel) m = mat4RotateY(m, steerAngle);
+            m = mat4Scale(m, wheelsScale, wheelsScale, wheelsScale);
+            if (name.startsWith("3DWheel ")) {
+              // في SU7 و G63: الكليبر (SM_Brake_) طفل مباشر للعجلة، فنُدوّر الإطار والجنط والديسك فقط ليبقى الكليبر ثابتًا!
+              nextSpinChildren = true;
             } else {
-              opaqueQueue.push({ prim, m, mat });
+              m = mat4RotateX(m, -wheelSpin);
+            }
+          } else if (spinChildren && !/SM_Brake_/i.test(name)) {
+            m = mat4RotateX(m, -wheelSpin);
+          } else if (isBodyRig) {
+            m = mat4RotateX(m, -pitch);
+            m = mat4RotateZ(m, -roll);
+            m = mat4Scale(m, bodyScale, bodyScale, bodyScale);
+          }
+
+          if (typeof node.mesh === "number") {
+            for (const prim of activeModel.meshes[node.mesh]) {
+              const mat = prim.matIdx >= 0 ? activeModel.materials[prim.matIdx] : null;
+              if (mat && mat.alphaMode === "BLEND") {
+                glassQueue.push({ prim, m, mat });
+              } else {
+                opaqueQueue.push({ prim, m, mat });
+              }
             }
           }
-        }
-        if (node.children) {
-          for (const childIdx of node.children) collectNode(childIdx, m, nextSpinChildren);
-        }
-      };
+          if (node.children) {
+            for (const childIdx of node.children) collectNode(childIdx, m, nextSpinChildren);
+          }
+        };
 
-      for (const rootIdx of activeModel.sceneRoots) collectNode(rootIdx, modelRoot);
+        for (const rootIdx of activeModel.sceneRoots) collectNode(rootIdx, modelRoot);
+
+        if (!isPlayer) {
+          // ترتيب حسب الخامة لتقليل تبديل الـ Texture داخل كرت الشاشة
+          opaqueQueue.sort((a, b) => {
+            const ta = a.mat && a.mat.tex ? 1 : 0;
+            const tb = b.mat && b.mat.tex ? 1 : 0;
+            return ta - tb;
+          });
+          staticCarCache.set(plateId, { model: activeModel, opaqueQueue, glassQueue });
+        }
+      }
 
       // تمريرة الظل ثلاثي الأبعاد المسقط فعليًا (تعمل لسيارة اللاعب دائمًا، وللسيارات القريبة على الكمبيوتر فقط لحفظ أداء التابلت)
       const want3DShadow = isPlayer || (!isTouchDevice && Math.hypot(x - state.cam.eye[0], z - state.cam.eye[2]) < 45);
@@ -3429,8 +3625,10 @@
     drawCube(I, 0, 0.008, 32.80, 398.0, 0.01, 0.14, yellowCol);
     drawCube(I, 0, 0.008, 33.18, 398.0, 0.01, 0.14, yellowCol);
 
-    // خطوط تقسيم المسارات البيضاء المتقطعة على طول الشارع الواسع الممتد
+    // خطوط تقسيم المسارات البيضاء المتقطعة (مع إخفاء الخطوط البعيدة خلف الكاميرا أو خارج الضباب)
+    const dashMaxDist = isTouchDevice ? 80 : 115;
     for (let x = -192; x <= 192; x += 6.4) {
+      if (!isPointVisible(x, 33.0, 14, dashMaxDist)) continue;
       drawCube(I, x, 0.007, 27.6, 2.8, 0.01, 0.14, stripeCol);
       drawCube(I, x, 0.007, 38.4, 2.8, 0.01, 0.14, stripeCol);
     }
@@ -3681,10 +3879,35 @@
       gl.disable(gl.CULL_FACE);
       gl.depthMask(true);
 
-      // نظام LOD: الأشجار القريبة بالمجسم الواقعي الكامل، والبعيدة بالشكل السلس الخفيف لسرعة فائقة على التابلت
+      // نظام LOD: الأشجار القريبة بالمجسم الواقعي الكامل (مُسطَّح مرة واحدة لسرعة فائقة)، والبعيدة بالشكل السلس الخفيف
       const highDetailDist = isTouchDevice ? 36 : 80;
       if (treeModel && treeModel.bounds && dist < highDetailDist) {
-        // توحيد ارتفاع الشجرة الواقعية (5.8م × sc) وتثبيت قاعدة الجذع على الأرض y=0 مع تدوير متنوع لكل شجرة
+        if (!treeModel._flatPrims) {
+          const flat = [];
+          const walkFlat = (nodeIdx, pm) => {
+            const node = treeModel.nodes[nodeIdx];
+            if (!node) return;
+            let m = pm;
+            if (node.matrix) {
+              m = mat4Multiply(m, node.matrix);
+            } else {
+              if (node.translation) m = mat4Translate(m, node.translation[0], node.translation[1], node.translation[2]);
+              if (node.rotation) m = mat4Multiply(m, mat4FromQuat(node.rotation));
+              if (node.scale) m = mat4Scale(m, node.scale[0], node.scale[1], node.scale[2]);
+            }
+            if (typeof node.mesh === "number") {
+              for (const prim of treeModel.meshes[node.mesh]) {
+                const mat = prim.matIdx >= 0 ? treeModel.materials[prim.matIdx] : null;
+                flat.push({ prim, localMat: m, mat });
+              }
+            }
+            if (node.children) {
+              for (const c of node.children) walkFlat(c, m);
+            }
+          };
+          for (const rootIdx of treeModel.sceneRoots) walkFlat(rootIdx, I);
+          treeModel._flatPrims = flat;
+        }
         const b = treeModel.bounds;
         const s = (5.8 * sc) / Math.max(b.size[1], 0.01);
         const yawVar = ((tx * 1.7 + tz * 2.3) % (Math.PI * 2));
@@ -3692,7 +3915,14 @@
         tm = mat4RotateY(tm, yawVar);
         tm = mat4Scale(tm, s, s, s);
         tm = mat4Translate(tm, -b.center[0], -b.min[1], -b.center[2]);
-        for (const rootIdx of treeModel.sceneRoots) drawTreeNode(rootIdx, tm);
+        for (const fp of treeModel._flatPrims) {
+          const wm = mat4Multiply(tm, fp.localMat);
+          if (fp.mat && fp.mat.isFoliage) {
+            drawMesh(fp.prim, wm, WHITE, BLACK, 1.0, { tex: fp.mat.tex, gloss: 0.08, alphaCutoff: 0.42 });
+          } else {
+            drawMesh(fp.prim, wm, fp.mat && fp.mat.tex ? WHITE : [0.40, 0.27, 0.17], BLACK, 1.0, { tex: fp.mat ? fp.mat.tex : null, gloss: 0.05 });
+          }
+        }
         return;
       }
 
@@ -3754,19 +3984,26 @@
   // اتجاه الشمس الثابت (يُستخدم لكلٍ من الإضاءة وإسقاط الظل المسطح 3D!)
   const SUN_DIR = [0.55, 0.85, 0.42];
 
-  /** ترسم الإطار الكامل: السماء أولًا، ثم جميع مجسمات الموقف والسيارات والظلال المسقطة. */
-  function renderScene() {
-    // ضبط دقة اللوحة بذكاء (1.0 على التابلت والموبايل لمنع استنزاف GPU الشاشة الرتينا)
+  // ضبط أبعاد الـ Canvas فقط عند تحميل الصفحة أو تغيير حجم الشاشة (لتفادي Layout Reflow كل إطار!)
+  function resizeCanvas() {
     const dpr = isTouchDevice
-      ? Math.min(window.devicePixelRatio || 1, 1.0)
-      : Math.min(window.devicePixelRatio || 1, 1.5);
+      ? Math.min(window.devicePixelRatio || 1, 1.35)
+      : Math.min(window.devicePixelRatio || 1, 1.75);
     const width = Math.max(1, Math.floor(canvas.clientWidth * dpr));
     const height = Math.max(1, Math.floor(canvas.clientHeight * dpr));
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
     }
+  }
+  resizeCanvas();
+  if (typeof window !== "undefined") {
+    window.addEventListener("resize", resizeCanvas, { passive: true });
+    window.addEventListener("orientationchange", resizeCanvas, { passive: true });
+  }
 
+  /** ترسم الإطار الكامل: السماء أولًا، ثم جميع مجسمات الموقف والسيارات والظلال المسقطة. */
+  function renderScene() {
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearStencil(0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
@@ -3807,6 +4044,11 @@
     gl.useProgram(meshProgram);
     activeGeo = null;
     activeTex = null;
+    lastUseTex = -1;
+    lastGloss = -1;
+    lastAlpha = -1;
+    lastAlphaCutoff = -1;
+    gl.uniform1i(meshLocs.uTex, 0);
     gl.uniformMatrix4fv(meshLocs.uViewProj, false, viewProj);
     gl.uniform3fv(meshLocs.uLightDir, SUN_DIR);
     gl.uniform1f(meshLocs.uNightFactor, state.nightFactor);
@@ -3868,6 +4110,13 @@
       stopAutoPark(false);
     }
     state.input[key] = pressed;
+    const arrowMap = {
+      left: ui.btnSteerLeft,
+      right: ui.btnSteerRight,
+      forward: ui.btnDriveForward,
+      backward: ui.btnDriveBackward,
+    };
+    if (arrowMap[key]) arrowMap[key].classList.toggle("is-active", pressed);
   }
 
   window.addEventListener("keydown", (e) => {
@@ -3955,83 +4204,27 @@
   }, { passive: false });
 
   // =========================================================================
-  // ربط الدركسيون التفاعلي + ناقل الحركة (D/R) + دواسات الفرامل والبنزين للموبايل والتابلت
+  // ربط أزرار الأسهم الأربعة (شمال / يمين + قدام / وراء) بدعم اللمس المتعدد (Multi-Touch)
   // =========================================================================
-  if (ui.steeringPad) {
-    let steeringActive = false;
-    let steeringPointerId = null;
-    let wheelCenterX = 0;
-    let wheelStartAngle = 0;
-
-    const getSteerAngle = (clientX, clientY) => {
-      const rect = ui.steeringPad.getBoundingClientRect();
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
-      return Math.atan2(clientY - cy, clientX - cx);
-    };
-
-    ui.steeringPad.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      if (state.autoPark.active) stopAutoPark(false);
-      steeringActive = true;
-      steeringPointerId = e.pointerId;
-      wheelCenterX = e.clientX;
-      wheelStartAngle = getSteerAngle(e.clientX, e.clientY);
-      state.input.wheelSteer = 0;
-      ui.steeringPad.setPointerCapture?.(e.pointerId);
-    });
-
-    ui.steeringPad.addEventListener("pointermove", (e) => {
-      if (!steeringActive || e.pointerId !== steeringPointerId) return;
-      e.preventDefault();
-      // نحسب الالتفاف سواء من زاوية اللمس حول المركز أو من السحب الأفقي لسهولة الاستخدام
-      const dx = e.clientX - wheelCenterX;
-      const angDiff = shortestAngleDiff(wheelStartAngle, getSteerAngle(e.clientX, e.clientY));
-      const steerFromDrag = clamp(-dx / 68, -1, 1);
-      const steerFromRot = clamp(-angDiff / 1.4, -1, 1);
-      state.input.wheelSteer = Math.abs(steerFromDrag) >= Math.abs(steerFromRot) ? steerFromDrag : steerFromRot;
-    });
-
-    const releaseWheel = (e) => {
-      if (e.pointerId !== steeringPointerId) return;
-      steeringActive = false;
-      steeringPointerId = null;
-      state.input.wheelSteer = null;
-    };
-    ui.steeringPad.addEventListener("pointerup", releaseWheel);
-    ui.steeringPad.addEventListener("pointercancel", releaseWheel);
-  }
-
-  // أزرار تبديل ناقل الحركة (D قدام / R ورا)
-  for (const btn of ui.shiftBtns) {
-    btn.addEventListener("click", () => {
-      if (state.autoPark.active) stopAutoPark(false);
-      state.driveGear = btn.dataset.setGear;
-      soundEngine.playGearClick();
-      syncHUDButtons();
-      showToast(state.driveGear === "R" ? "Gear: R (Reverse)" : "Gear: D (Drive)", "info", 1100);
-    });
-  }
-
-  // ربط دواستي الفرامل والبنزين بدعم اللمس المتعدد (Multi-Touch)
-  const bindPedal = (el, key) => {
+  const bindArrowBtn = (el, key) => {
     if (!el) return;
     const press = (e) => {
       e.preventDefault();
-      el.classList.add("is-active");
+      el.setPointerCapture?.(e.pointerId);
       setDriveInput(key, true);
     };
     const release = () => {
-      el.classList.remove("is-active");
       setDriveInput(key, false);
     };
     el.addEventListener("pointerdown", press);
     el.addEventListener("pointerup", release);
-    el.addEventListener("pointerleave", release);
     el.addEventListener("pointercancel", release);
+    el.addEventListener("lostpointercapture", release);
   };
-  bindPedal(ui.pedalBrake, "brake");
-  bindPedal(ui.pedalGas, "gas");
+  bindArrowBtn(ui.btnSteerLeft, "left");
+  bindArrowBtn(ui.btnSteerRight, "right");
+  bindArrowBtn(ui.btnDriveForward, "forward");
+  bindArrowBtn(ui.btnDriveBackward, "backward");
 
   // أزرار الكاميرا واختيار الموقف
   for (const btn of ui.camBtns) {
