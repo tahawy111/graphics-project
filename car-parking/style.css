@@ -1,0 +1,958 @@
+/* ==========================================================================
+   متغيرات التصميم (Design Tokens)
+   ألوان الواجهة الزجاجية (Glassmorphism) للوضع النهاري الافتراضي
+   ========================================================================== */
+:root {
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-bg-strong: rgba(255, 255, 255, 0.92);
+  --glass-border: rgba(255, 255, 255, 0.88);
+  --glass-shadow: 0 10px 30px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.08);
+  --text-main: #0f172a;
+  --text-muted: #475569;
+  --accent: #2563eb;
+  --accent-soft: rgba(37, 99, 235, 0.14);
+  --accent-hover: #1d4ed8;
+  --success: #16a34a;
+  --success-soft: rgba(22, 163, 74, 0.15);
+  --warning: #d97706;
+  --warning-soft: rgba(217, 119, 6, 0.16);
+  --danger-soft: rgba(239, 68, 68, 0.14);
+  --danger-text: #dc2626;
+  --surface-subtle: rgba(15, 23, 42, 0.06);
+  --surface-hover: rgba(15, 23, 42, 0.11);
+  --radius-pill: 999px;
+  --radius-card: 18px;
+}
+
+/* متغيرات الوضع الليلي لضمان تباين عالٍ ووضوح للنصوص فوق السماء الليلية */
+body.night-mode {
+  --glass-bg: rgba(15, 23, 42, 0.74);
+  --glass-bg-strong: rgba(15, 23, 42, 0.90);
+  --glass-border: rgba(148, 163, 184, 0.28);
+  --glass-shadow: 0 12px 34px rgba(2, 6, 23, 0.45), 0 2px 10px rgba(2, 6, 23, 0.35);
+  --text-main: #f8fafc;
+  --text-muted: #cbd5e1;
+  --accent: #3b82f6;
+  --accent-soft: rgba(59, 130, 246, 0.24);
+  --accent-hover: #2563eb;
+  --surface-subtle: rgba(255, 255, 255, 0.09);
+  --surface-hover: rgba(255, 255, 255, 0.16);
+  --danger-soft: rgba(239, 68, 68, 0.24);
+  --danger-text: #fca5a5;
+}
+
+/* ضبط حساب الحجم لجميع العناصر ليشمل الحشوة (padding) والحدود */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* تثبيت الصفحة بملء الشاشة بدون أشرطة تمرير ومنع تحديد النص أثناء السحب */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #dceeff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  color: var(--text-main);
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background 0.3s ease;
+}
+
+body.night-mode {
+  background: #0b1224;
+}
+
+/* ==========================================================================
+   لوحة الرسم WebGL Canvas
+   تملأ الشاشة بالكامل وتمنع المتصفح من اعتراض إيماءات اللمس
+   ========================================================================== */
+#gl-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+
+#gl-canvas:active {
+  cursor: grabbing;
+}
+
+/* ==========================================================================
+   طبقة الواجهة العائمة (HUD)
+   pointer-events: none تسمح للماوس بالتفاعل مع المشهد 3D عبر المساحات الفارغة
+   ========================================================================== */
+.ui-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  padding:
+    max(14px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+/* إعادة تفعيل النقر على العناصر التفاعلية فقط */
+.ui-overlay button,
+.ui-overlay input,
+.ui-overlay .glass-chip,
+.ui-overlay .camera-switcher,
+.ui-overlay .scale-panel-wrap,
+.ui-overlay .dpad-floating,
+.ui-overlay .control-dock,
+.ui-overlay .shortcuts-card {
+  pointer-events: auto;
+}
+
+/* إخفاء العناصر عند الضغط على زر H أو أيقونة العين */
+.ui-overlay.ui-hidden .ui-hideable {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  pointer-events: none !important;
+}
+
+.ui-overlay.ui-hidden .ui-hideable * {
+  pointer-events: none !important;
+}
+
+.ui-hideable {
+  transition: opacity 0.22s ease, transform 0.22s ease, visibility 0.22s ease;
+}
+
+/* ==========================================================================
+   الشريط العلوي: شارات الحالة وأزرار الكاميرا والإجراءات
+   ========================================================================== */
+.top-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.top-left-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.glass-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--glass-shadow);
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--text-main);
+}
+
+.brand-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #38bdf8, #2563eb);
+  box-shadow: 0 0 8px rgba(37, 99, 235, 0.6);
+}
+
+.chip-title {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.chip-label {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+/* نقطة الحالة الملونة (تتغير حسب حالة السيارة والركن) */
+.status-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #64748b;
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.status-chip.is-driving .status-dot,
+.status-chip.is-autoparking .status-dot {
+  background: #2563eb;
+  box-shadow: 0 0 10px rgba(37, 99, 235, 0.7);
+}
+
+.status-chip.is-parked .status-dot {
+  background: #16a34a;
+  box-shadow: 0 0 10px rgba(22, 163, 74, 0.75);
+}
+
+.status-chip.is-gate .status-dot {
+  background: #d97706;
+  box-shadow: 0 0 10px rgba(217, 119, 6, 0.7);
+}
+
+.status-chip.is-collision .status-dot {
+  background: #dc2626;
+  box-shadow: 0 0 10px rgba(220, 38, 38, 0.75);
+}
+
+.status-chip.is-parked {
+  border-color: rgba(22, 163, 74, 0.55);
+}
+
+.status-chip.is-collision {
+  border-color: rgba(220, 38, 38, 0.55);
+}
+
+/* شارة الغيار والسرعة */
+.telemetry-chip {
+  padding: 0 12px 0 8px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.gear-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+  background: #64748b;
+  transition: background 0.18s ease;
+}
+
+.gear-badge.gear-d {
+  background: #2563eb;
+}
+
+.gear-badge.gear-r {
+  background: #d97706;
+}
+
+.gear-badge.gear-p {
+  background: #475569;
+}
+
+/* منطقة الأزرار اليمنى العلوية */
+.top-right-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* مبدّل الكاميرات الثلاث (Orbit / Chase / Top) */
+.camera-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 36px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--glass-shadow);
+}
+
+.cam-btn {
+  height: 28px;
+  padding: 0 11px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.cam-btn:hover {
+  background: var(--surface-subtle);
+  color: var(--text-main);
+}
+
+.cam-btn.active {
+  background: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
+}
+
+/* أزرار الأيقونات الدائرية في الشريط العلوي */
+.icon-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--text-main);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--glass-shadow);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.18s ease;
+}
+
+.icon-btn:hover {
+  background: var(--glass-bg-strong);
+  transform: translateY(-1px);
+}
+
+.icon-btn:active {
+  transform: scale(0.95);
+}
+
+.icon-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* تبديل أيقونات الوضع الليلي وملء الشاشة وإخفاء الواجهة */
+.icon-sun,
+.icon-compress,
+.icon-eye-off {
+  display: none;
+}
+
+body.night-mode .icon-moon {
+  display: none;
+}
+
+body.night-mode .icon-sun {
+  display: block;
+}
+
+.is-fullscreen .icon-expand {
+  display: none;
+}
+
+.is-fullscreen .icon-compress {
+  display: block;
+}
+
+.ui-overlay.ui-hidden .icon-eye-open {
+  display: none;
+}
+
+.ui-overlay.ui-hidden .icon-eye-off {
+  display: block;
+}
+
+/* ==========================================================================
+   رسالة التنبيه العائمة (Toast)
+   ========================================================================== */
+.hud-toast {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translate(-50%, -10px);
+  padding: 9px 18px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--glass-shadow);
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-main);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease, visibility 0.22s ease;
+  z-index: 25;
+  white-space: nowrap;
+}
+
+.hud-toast.visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+.hud-toast.tone-success {
+  background: rgba(22, 163, 74, 0.92);
+  border-color: rgba(134, 239, 172, 0.65);
+  color: #ffffff;
+}
+
+.hud-toast.tone-warning {
+  background: rgba(217, 119, 6, 0.92);
+  border-color: rgba(253, 230, 138, 0.65);
+  color: #ffffff;
+}
+
+.hud-toast.tone-danger {
+  background: rgba(220, 38, 38, 0.92);
+  border-color: rgba(252, 165, 165, 0.65);
+  color: #ffffff;
+}
+
+/* ==========================================================================
+   لوحة التحكم في حجم السيارة (Scaling Matrix Panel)
+   ========================================================================== */
+.scale-panel-wrap {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left));
+  top: 66px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  z-index: 12;
+}
+
+.scale-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  color: var(--text-main);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--glass-shadow);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.scale-toggle-pill svg {
+  width: 15px;
+  height: 15px;
+}
+
+.scale-toggle-pill .chevron {
+  width: 13px;
+  height: 13px;
+  transition: transform 0.2s ease;
+}
+
+.scale-toggle-pill[aria-expanded="true"] .chevron {
+  transform: rotate(90deg);
+}
+
+.scale-panel-body {
+  width: 215px;
+  padding: 12px 14px;
+  border-radius: var(--radius-card);
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--glass-shadow);
+  display: none;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.scale-panel-body.open {
+  display: flex;
+}
+
+.scale-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.mini-reset-btn {
+  border: none;
+  background: var(--surface-subtle);
+  color: var(--text-main);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.mini-reset-btn:hover {
+  background: var(--surface-hover);
+}
+
+.scale-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.scale-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.scale-row-top output {
+  color: var(--text-main);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.scale-row input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+  margin: 0;
+}
+
+/* ==========================================================================
+   لوحة القيادة العائمة أسفل اليسار (D-Pad)
+   ========================================================================== */
+.dpad-floating {
+  position: fixed;
+  left: max(18px, env(safe-area-inset-left));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  z-index: 12;
+}
+
+.dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 44px);
+  grid-template-rows: repeat(3, 44px);
+  gap: 5px;
+  padding: 8px;
+  border-radius: 24px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--glass-shadow);
+}
+
+.dpad-btn {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 13px;
+  background: rgba(15, 23, 42, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  touch-action: none;
+  transition: transform 0.1s ease, background 0.12s ease;
+}
+
+.dpad-btn:hover {
+  background: rgba(37, 99, 235, 0.85);
+}
+
+.dpad-btn:active,
+.dpad-btn.is-active {
+  transform: scale(0.92);
+  background: var(--accent);
+}
+
+.dpad-up    { grid-column: 2; grid-row: 1; }
+.dpad-left  { grid-column: 1; grid-row: 2; }
+.dpad-right { grid-column: 3; grid-row: 2; }
+.dpad-down  { grid-column: 2; grid-row: 3; }
+
+.dpad-up svg,
+.dpad-down svg {
+  width: 18px;
+  height: 11px;
+}
+
+.dpad-left svg,
+.dpad-right svg {
+  width: 11px;
+  height: 18px;
+}
+
+/* زر الفرامل المركزي */
+.dpad-center {
+  grid-column: 2;
+  grid-row: 2;
+  border: none;
+  border-radius: 50%;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: none;
+  box-shadow: 0 3px 10px rgba(220, 38, 38, 0.4);
+  transition: transform 0.1s ease, background 0.12s ease;
+}
+
+.dpad-center:active,
+.dpad-center.is-active {
+  transform: scale(0.9);
+  background: #b91c1c;
+}
+
+/* ==========================================================================
+   شريط التحكم السفلي (Control Dock)
+   ========================================================================== */
+.control-dock {
+  align-self: center;
+  padding: 10px 14px;
+  border-radius: 22px;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--glass-shadow);
+  max-width: calc(100vw - 32px);
+}
+
+.dock-groups {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.ctrl-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.ctrl-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+/* أزرار التبديل للبوابة والمصابيح */
+.toggle-chip {
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: var(--surface-subtle);
+  color: var(--text-main);
+  font-size: 12.5px;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+}
+
+.toggle-chip:hover {
+  background: var(--surface-hover);
+}
+
+.toggle-chip:active {
+  transform: scale(0.96);
+}
+
+.toggle-chip.is-open {
+  background: var(--success-soft);
+  border-color: rgba(22, 163, 74, 0.4);
+}
+
+.toggle-chip.is-on {
+  background: var(--warning-soft);
+  border-color: rgba(217, 119, 6, 0.45);
+}
+
+.chip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #64748b;
+}
+
+.chip-dot.dot-closed {
+  background: #dc2626;
+}
+
+.chip-dot.dot-open {
+  background: #16a34a;
+  box-shadow: 0 0 8px rgba(22, 163, 74, 0.7);
+}
+
+.chip-dot.dot-light {
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.85);
+}
+
+.chip-dot.dot-off {
+  background: #64748b;
+  box-shadow: none;
+}
+
+/* أزرار اختيار الموقف المستهدف (N2, N4, W2, E2) */
+.bay-selector {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+}
+
+.bay-btn {
+  height: 30px;
+  min-width: 36px;
+  padding: 0 9px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.bay-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-main);
+}
+
+.bay-btn.active {
+  background: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
+}
+
+.dock-divider {
+  width: 1px;
+  height: 36px;
+  background: rgba(100, 116, 139, 0.25);
+  margin: 0 2px;
+}
+
+/* أزرار الإجراءات الأساسية: Auto-Park و Reset */
+.ctrl-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.action-pill {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  border: none;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.action-pill:active {
+  transform: scale(0.96);
+}
+
+.autopark-btn {
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.38);
+}
+
+.autopark-btn:hover {
+  background: linear-gradient(135deg, #1d4ed8, #1e40af);
+}
+
+.autopark-btn.is-active {
+  background: linear-gradient(135deg, #dc2626, #b91c1c);
+  box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35);
+}
+
+.reset-btn {
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.reset-btn:hover {
+  filter: brightness(0.96);
+}
+
+/* ==========================================================================
+   نافذة اختصارات لوحة المفاتيح والماوس
+   ========================================================================== */
+.shortcuts-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 40;
+}
+
+.shortcuts-modal[hidden] {
+  display: none;
+}
+
+.shortcuts-card {
+  width: min(470px, 100%);
+  padding: 20px;
+  border-radius: 22px;
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 24px 60px rgba(2, 6, 23, 0.35);
+  color: var(--text-main);
+}
+
+.shortcuts-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.shortcuts-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.modal-close-btn {
+  width: 30px;
+  height: 30px;
+  font-size: 13px;
+}
+
+.shortcuts-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.shortcut-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  font-size: 12.5px;
+}
+
+.shortcut-item span {
+  color: var(--text-muted);
+  text-align: right;
+}
+
+kbd {
+  display: inline-block;
+  padding: 2px 7px;
+  margin-right: 3px;
+  border-radius: 6px;
+  background: var(--glass-bg-strong);
+  border: 1px solid rgba(100, 116, 139, 0.35);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+/* ==========================================================================
+   التجاوب مع الشاشات الصغيرة والهواتف
+   ========================================================================== */
+@media (max-width: 960px) {
+  .control-dock {
+    align-self: flex-end;
+    max-width: calc(100vw - 185px);
+  }
+
+  .dock-divider {
+    display: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .top-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .top-right-actions {
+    justify-content: flex-end;
+  }
+
+  .camera-switcher {
+    margin-right: auto;
+  }
+
+  .scale-panel-wrap {
+    top: 108px;
+  }
+
+  .dpad-floating {
+    bottom: max(124px, env(safe-area-inset-bottom));
+    left: 12px;
+  }
+
+  .dpad {
+    grid-template-columns: repeat(3, 38px);
+    grid-template-rows: repeat(3, 38px);
+    gap: 4px;
+    padding: 6px;
+  }
+
+  .control-dock {
+    align-self: center;
+    max-width: calc(100vw - 20px);
+    padding: 8px 10px;
+  }
+
+  .dock-groups {
+    gap: 8px;
+  }
+}
