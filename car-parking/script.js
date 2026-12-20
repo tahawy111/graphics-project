@@ -1295,21 +1295,14 @@
     document.head.appendChild(s);
   }
 
-  // تحميل مجسمات السيارات الخمس (الحديثة والكلاسيكية) تلقائيًا على file:// والسيرفر المحلي
+  // تحميل مجسمات السيارات الخمس والشجر الواقعي بشكل غير متزامن (لا يعطّل ظهور المشهد على GitHub Pages أو file://)
   function preloadCarModels() {
     const isFileProtocol = typeof window !== "undefined" && window.location && window.location.protocol === "file:";
 
-    // 1) السيدان و SU7 المضمّنتان تظهر فورًا في الإطار الأول
-    if (typeof window !== "undefined" && window.__EMBEDDED_GLB__) {
-      if (window.__EMBEDDED_GLB__.realisticSedan) loadEmbeddedScriptModel("realisticSedan", "models/realistic-sedan.js");
-      if (window.__EMBEDDED_GLB__.su7) loadEmbeddedScriptModel("su7", "models/su7.js");
-      if (window.__EMBEDDED_GLB__.realisticTree) loadEmbeddedScriptModel("realisticTree", "models/realistic-tree.js");
-    }
-
-    // 2) باقي السيارات الحديثة والكلاسيكية والشجر الواقعي: على file:// عبر Base64، وعلى السيرفر عبر fetch()
-    const extraKeys = ["g63", "su7", "camaro70", "nsx92"];
+    // 1) على file://: تحميل حزم Base64 بشكل غير متزامن (بدون حجب الرسم الأول للمشهد)
+    const fileOrder = ["su7", "sedan", "g63", "camaro70", "nsx92"];
     if (isFileProtocol) {
-      for (const k of extraKeys) {
+      for (const k of fileOrder) {
         const cfg = CAR_CATALOG[k];
         if (cfg && !loadedCarModels[cfg.embedKey]) loadEmbeddedScriptModel(cfg.embedKey, cfg.scriptUrl);
       }
@@ -1317,25 +1310,24 @@
       return;
     }
 
+    // 2) على السيرفر / GitHub Pages: تحميل ملفات GLB مباشرةً بالأولوية (سيارة اللاعب والشجر أولًا، ثم باقي السيارات)
     if (typeof fetch !== "function") return;
-    for (const [key, url] of Object.entries(CAR_MODEL_URLS)) {
-      if (loadedCarModels[key]) continue;
-      loadGLBModel(url)
+    const priorityAssets = [
+      { key: "su7",            url: "models/su7.glb",             fallback: "models/su7.js" },
+      { key: "realisticTree",  url: "models/realistic-tree.glb",  fallback: "models/realistic-tree.js" },
+      { key: "g63",            url: "models/g63.glb",             fallback: "models/g63.js" },
+      { key: "realisticSedan", url: "models/realistic-sedan.glb", fallback: "models/realistic-sedan.js" },
+      { key: "camaro70",       url: "models/camaro70.glb",        fallback: "models/camaro70.js" },
+      { key: "nsx92",          url: "models/nsx92.glb",           fallback: "models/nsx92.js" },
+    ];
+    for (const item of priorityAssets) {
+      if (loadedCarModels[item.key]) continue;
+      loadGLBModel(item.url)
         .then((model) => {
-          loadedCarModels[key] = model;
+          loadedCarModels[item.key] = model;
         })
         .catch(() => {
-          const cfg = CAR_CATALOG[key];
-          if (cfg && cfg.scriptUrl) loadEmbeddedScriptModel(cfg.embedKey, cfg.scriptUrl);
-        });
-    }
-    if (!loadedCarModels.realisticTree) {
-      loadGLBModel("models/realistic-tree.glb")
-        .then((model) => {
-          loadedCarModels.realisticTree = model;
-        })
-        .catch(() => {
-          loadEmbeddedScriptModel("realisticTree", "models/realistic-tree.js");
+          if (item.fallback) loadEmbeddedScriptModel(item.key, item.fallback);
         });
     }
   }
@@ -1464,19 +1456,19 @@
     maxZ: 11.7,
   };
 
-  // حدود خارجية شاملة للجراج + طريق الدخول العريض + الشارع الرئيسي الواسع الممتد (180م طول × 22م عرض)
+  // حدود خارجية شاملة للجراج + طريق الدخول العريض + الشارع الرئيسي الممتد (400م طول × 22م عرض)
   const ROAD_BOUNDS = {
     minX: -15.0,
     maxX: 15.0,
     minZ: -12.6,
     maxZ: 43.4,
-    avenueMinX: -86.0,
-    avenueMaxX: 86.0,
+    avenueMinX: -194.0,
+    avenueMaxX: 194.0,
     avenueStartZ: 21.6,
     approachHalfWidth: 5.0,
   };
 
-  // مواقع الأشجار المحيطة بالموقف وعلى جانبي الشارع الرئيسي الممتد
+  // مواقع الأشجار المحيطة بالموقف وعلى جانبي الشارع الرئيسي الممتد (400م)
   const TREES = [
     [-19.0, -14.5, 1.15],
     [-19.5,  -4.0, 1.00],
@@ -1491,9 +1483,15 @@
     [ -9.0, -17.0, 1.05],
     [  0.0, -17.6, 1.25],
     [  9.2, -16.8, 1.00],
-    // أشجار صف الشارع الرئيسي (شمال وجنوب الطريق الواسع الممتد)
-    [-68, 20.0, 1.12], [-50, 20.0, 1.15], [-34, 20.0, 1.05], [-20, 20.0, 1.12], [20, 20.0, 1.10], [34, 20.0, 1.18], [50, 20.0, 1.05], [68, 20.0, 1.12],
-    [-70, 46.8, 1.18], [-52, 46.8, 1.20], [-36, 46.8, 1.08], [-18, 46.8, 1.15], [0, 46.8, 1.12], [18, 46.8, 1.18], [36, 46.8, 1.05], [52, 46.8, 1.20], [70, 46.8, 1.15],
+    // أشجار صف الشارع الرئيسي (شمال وجنوب الطريق الواسع الممتد حتى ±178م)
+    [-178, 20.0, 1.15], [-148, 20.0, 1.08], [-118, 20.0, 1.16], [-92, 20.0, 1.10],
+    [-68, 20.0, 1.12], [-50, 20.0, 1.15], [-34, 20.0, 1.05], [-20, 20.0, 1.12],
+    [20, 20.0, 1.10], [34, 20.0, 1.18], [50, 20.0, 1.05], [68, 20.0, 1.12],
+    [92, 20.0, 1.10], [118, 20.0, 1.16], [148, 20.0, 1.08], [178, 20.0, 1.15],
+    [-178, 46.8, 1.16], [-148, 46.8, 1.10], [-118, 46.8, 1.18], [-92, 46.8, 1.12],
+    [-70, 46.8, 1.18], [-52, 46.8, 1.20], [-36, 46.8, 1.08], [-18, 46.8, 1.15], [0, 46.8, 1.12],
+    [18, 46.8, 1.18], [36, 46.8, 1.05], [52, 46.8, 1.20], [70, 46.8, 1.15],
+    [92, 46.8, 1.12], [118, 46.8, 1.18], [148, 46.8, 1.10], [178, 46.8, 1.16],
   ];
 
   // مبانٍ منخفضة التفاصيل في الخلفية لمنح المشهد عمقًا ثلاثي الأبعاد
@@ -2094,7 +2092,13 @@
     function playEngineStart() {
       unlock();
       engineStopping = false;
-      playOneShot(buffers.ignition, 0.55, 1.0);
+      playOneShot(buffers.ignition, 0.50, 1.0);
+      // تشغيل الصوت المصري الشهير "اتكل على الله" فور تدوير المحرك
+      setTimeout(() => {
+        if (state.engineOn && !muted) {
+          playOneShot(buffers.startVoice, 0.85, 1.0);
+        }
+      }, 380);
     }
 
     function playEngineStop() {
@@ -2198,7 +2202,7 @@
       state.car.engineStarterTimer = 0.85;
       state.car.gearNum = 1;
       soundEngine.playEngineStart();
-      showToast("Engine Started ✓", "success", 1500);
+      showToast("اتكلنا على الله! — Engine Started ✓", "success", 2000);
     } else {
       stopAutoPark(true);
       state.car.gearNum = 1;
@@ -3366,7 +3370,7 @@
     const yellowCol = [0.98, 0.80, 0.12];
 
     // العشب المحيط الواسع الممتد حتى الأفق
-    drawCube(I, 0, -0.10, 14, 300, 0.12, 300, grassCol);
+    drawCube(I, 0, -0.10, 14, 520, 0.12, 300, grassCol);
 
     // أرضية الخرسانة/الأسفلت الرئيسية للجراج
     let lotM = mat4Translate(I, 0, -0.02, 0);
@@ -3392,27 +3396,27 @@
       drawCube(I, x, 0.009, 21.3, 0.44, 0.01, 1.25, stripeCol);
     }
 
-    // === الشارع الرئيسي الواسع والممتد ذو الاتجاهين (City Boulevard: 180م عرض × 22.0م عمق) ===
+    // === الشارع الرئيسي الواسع والممتد ذو الاتجاهين (City Boulevard: 400م طول × 22.0م عرض) ===
     let aveM = mat4Translate(I, 0, -0.021, 33.0);
-    aveM = mat4Scale(aveM, 180.0, 0.04, 22.0);
+    aveM = mat4Scale(aveM, 400.0, 0.04, 22.0);
     drawMesh(cubeGeo, aveM, [0.95, 0.95, 0.97], BLACK, 1.0, { tex: procTex.roadTex, gloss: 0.06 });
 
     // أرصفة الشارع الرئيسي (مفتوحة عند مدخل الجراج [-5.2, +5.2])
-    drawCube(I, -47.6, 0.08, 21.3, 84.8, 0.18, 1.4, sidewalkCol);
-    drawCube(I,  47.6, 0.08, 21.3, 84.8, 0.18, 1.4, sidewalkCol);
-    drawCube(I,   0.0, 0.08, 44.8, 180.0, 0.18, 1.6, sidewalkCol);
+    drawCube(I, -102.6, 0.08, 21.3, 194.8, 0.18, 1.4, sidewalkCol);
+    drawCube(I,  102.6, 0.08, 21.3, 194.8, 0.18, 1.4, sidewalkCol);
+    drawCube(I,    0.0, 0.08, 44.8, 400.0, 0.18, 1.6, sidewalkCol);
 
     // خطوط الحافة البيضاء على جانبي الشارع الرئيسي
-    drawCube(I, -47.6, 0.007, 22.35, 84.4, 0.01, 0.18, stripeCol);
-    drawCube(I,  47.6, 0.007, 22.35, 84.4, 0.01, 0.18, stripeCol);
-    drawCube(I,   0.0, 0.007, 43.65, 178.0, 0.01, 0.18, stripeCol);
+    drawCube(I, -102.6, 0.007, 22.35, 194.4, 0.01, 0.18, stripeCol);
+    drawCube(I,  102.6, 0.007, 22.35, 194.4, 0.01, 0.18, stripeCol);
+    drawCube(I,    0.0, 0.007, 43.65, 398.0, 0.01, 0.18, stripeCol);
 
     // خط المنتصف الأصفر المزدوج الفاصل بين الاتجاهين
-    drawCube(I, 0, 0.008, 32.80, 178.0, 0.01, 0.14, yellowCol);
-    drawCube(I, 0, 0.008, 33.18, 178.0, 0.01, 0.14, yellowCol);
+    drawCube(I, 0, 0.008, 32.80, 398.0, 0.01, 0.14, yellowCol);
+    drawCube(I, 0, 0.008, 33.18, 398.0, 0.01, 0.14, yellowCol);
 
     // خطوط تقسيم المسارات البيضاء المتقطعة على طول الشارع الواسع الممتد
-    for (let x = -84; x <= 84; x += 6.4) {
+    for (let x = -192; x <= 192; x += 6.4) {
       drawCube(I, x, 0.007, 27.6, 2.8, 0.01, 0.14, stripeCol);
       drawCube(I, x, 0.007, 38.4, 2.8, 0.01, 0.14, stripeCol);
     }
@@ -3436,8 +3440,8 @@
     drawYellowArrow(-2.0, -2.0, 0);
     drawYellowArrow(0, 0.6, 0);
     // أسهم اتجاه السير على الشارع الرئيسي الممتد
-    drawYellowArrow(-16, 27.6, Math.PI / 2);
-    drawYellowArrow( 16, 38.4, -Math.PI / 2);
+    for (const ax of [-135, -70, -16]) drawYellowArrow(ax, 27.6, Math.PI / 2);
+    for (const ax of [16, 70, 135]) drawYellowArrow(ax, 38.4, -Math.PI / 2);
   }
 
   /** ترسم المواقف الثمانية بخطوطها البيضاء ومصدات العجلات وأعمدة مؤشرات LED. */
@@ -3614,8 +3618,10 @@
     drawLampPost( 14.6, -12.0, -1, 0);
     drawLampPost(-14.6,  10.4,  1, 0);
     drawLampPost( 14.6,  10.4, -1, 0);
-    // أعمدة إنارة على جانبي الشارع الرئيسي الواسع الممتد
-    for (const lx of [-66, -42, -22, -10, 10, 22, 42, 66]) {
+    // أعمدة إنارة على جانبي الشارع الرئيسي الممتد (مع إخفاء الأعمدة البعيدة خارج مدى الضباب لتحسين الأداء)
+    for (let lx = -186; lx <= 186; lx += 22) {
+      if (Math.abs(lx) < 8) continue;
+      if (Math.abs(lx - state.cam.eye[0]) > 115) continue;
       drawLampPost(lx, 21.3, 0,  1);
       drawLampPost(lx, 44.8, 0, -1);
     }
@@ -3693,7 +3699,11 @@
         drawMesh(sphereGeo, fm, col, BLACK, 1.0, { gloss: 0.08 });
       }
     };
-    for (const [tx, tz, sc] of TREES) drawTree(tx, tz, sc);
+    for (const [tx, tz, sc] of TREES) {
+      // استبعاد الأشجار البعيدة خارج مدى ضباب الأفق للحفاظ على سلاسة الإطارات (FPS)
+      if (Math.hypot(tx - state.cam.eye[0], tz - state.cam.eye[2]) > 110) continue;
+      drawTree(tx, tz, sc);
+    }
 
     // 3) الأقماع المرورية الواقعية (مخروط دائري أملس بخامة شرائط عاكسة حمراء وبيضاء)
     const drawTrafficCone = (cx, cz) => {

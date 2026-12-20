@@ -941,8 +941,8 @@ kbd {
 /* زر تشغيل وإطفاء المحرك الدائري الداكن (Power ON / OFF) */
 .engine-power-btn {
   position: fixed;
-  right: 24px;
-  bottom: 344px;
+  right: max(29px, env(safe-area-inset-right) + 9px);
+  bottom: max(374px, env(safe-area-inset-bottom) + 357px);
   width: 54px;
   height: 54px;
   border-radius: 50%;
@@ -1008,7 +1008,7 @@ kbd {
   .pedal-brake svg { width: 82px; height: 52px; }
   .pedal-gas svg { width: 58px; height: 108px; }
   .gear-shifter-wrap { bottom: 168px; }
-  .engine-power-btn { right: 20px; bottom: 320px; width: 48px; height: 48px; }
+  .engine-power-btn { right: max(32px, env(safe-area-inset-right) + 12px); bottom: 344px; width: 48px; height: 48px; }
   .engine-power-btn svg { width: 22px; height: 22px; }
 }
 
@@ -1052,5 +1052,11 @@ kbd {
   .gear-shifter-wrap {
     right: 12px;
     bottom: max(142px, env(safe-area-inset-bottom) + 132px);
+  }
+  .engine-power-btn {
+    right: 24px;
+    bottom: max(316px, env(safe-area-inset-bottom) + 306px);
+    width: 48px;
+    height: 48px;
   }
 }
