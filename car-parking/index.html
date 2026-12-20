@@ -299,7 +299,15 @@
 
   <!-- حزمة الأصوات الواقعية المسجلة (Base64) لتعمل مباشرة عبر file:// بدون سيرفر -->
   <script src="sounds/audio-bundle.js"></script>
-  <!-- ملف الجافاسكريبت الرئيسي للمحاكاة والرسم بـ WebGL (يُحمّل المجسمات ثلاثية الأبعاد بدون تعطيل الصفحة) -->
-  <script src="script.js?v=19"></script>
+  <!-- ملفات الجافاسكريبت المقسّمة بالترتيب للمحاكاة والرسم بـ WebGL (تعمل على GitHub Pages و file:// بدون سيرفر) -->
+  <script defer src="js/01-webgl-math.js?v=20"></script>
+  <script defer src="js/02-shaders.js?v=20"></script>
+  <script defer src="js/03-geometry-textures.js?v=20"></script>
+  <script defer src="js/04-glb-loader.js?v=20"></script>
+  <script defer src="js/05-world-state.js?v=20"></script>
+  <script defer src="js/06-audio.js?v=20"></script>
+  <script defer src="js/07-physics-autopark.js?v=20"></script>
+  <script defer src="js/08-renderer.js?v=20"></script>
+  <script defer src="js/09-ui-main.js?v=20"></script>
 </body>
 </html>
