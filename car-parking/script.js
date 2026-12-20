@@ -9,6 +9,7 @@
   const gl = canvas.getContext("webgl", {
     antialias: true,
     alpha: false,
+    stencil: true,
     powerPreference: "high-performance",
   });
 
@@ -118,6 +119,20 @@
     r[0] = c;  r[4] = -s;
     r[1] = s;  r[5] = c;
     return mat4Multiply(m, r);
+  }
+
+  /** مصفوفة إسقاط الظل المسطّح (Planar Shadow Projection Matrix) على المستوى y = planeY باتجاه الشمس. */
+  function mat4ShadowPlane(lx, ly, lz, planeY = 0.017) {
+    const k = 1.0 / ly;
+    const out = new Float32Array(16);
+    out[0] = 1;
+    out[4] = -lx * k;  out[5] = 0;       out[6] = -lz * k;
+    out[10] = 1;
+    out[12] = lx * k * planeY;
+    out[13] = planeY;
+    out[14] = lz * k * planeY;
+    out[15] = 1;
+    return out;
   }
 
   /** تنشئ مصفوفة دوران 4×4 من Quaternion [x, y, z, w] (يُستخدم في عقد ملفات GLB). */
@@ -299,6 +314,7 @@
     uniform vec3 uCamPos;
     uniform vec3 uFogColor;
     uniform float uAlpha;
+    uniform float uAlphaCutoff;
     uniform sampler2D uTex;
     uniform float uUseTex;
     uniform float uGloss;
@@ -309,8 +325,9 @@
       vec3 V = normalize(uCamPos - vWorldPos);
       vec3 H = normalize(L + V);
 
-      // لون السطح وشفافية الخامة (تُستخدم لتلاشي حواف الظل الواقعي بسلاسة)
+      // لون السطح وشفافية الخامة (تُستخدم لتلاشي حواف الظل وقص أوراق الأشجار الواقعية)
       vec4 texSample = uUseTex > 0.5 ? texture2D(uTex, vUv) : vec4(1.0);
+      if (uAlphaCutoff > 0.0 && texSample.a < uAlphaCutoff) discard;
       vec3 baseCol = texSample.rgb * uColor;
 
       // إضاءة محيطية نصف كروية (تختلف بين النهار والليل)
@@ -369,6 +386,7 @@
     uCamPos: gl.getUniformLocation(meshProgram, "uCamPos"),
     uFogColor: gl.getUniformLocation(meshProgram, "uFogColor"),
     uAlpha: gl.getUniformLocation(meshProgram, "uAlpha"),
+    uAlphaCutoff: gl.getUniformLocation(meshProgram, "uAlphaCutoff"),
     uTex: gl.getUniformLocation(meshProgram, "uTex"),
     uUseTex: gl.getUniformLocation(meshProgram, "uUseTex"),
     uGloss: gl.getUniformLocation(meshProgram, "uGloss"),
@@ -539,8 +557,136 @@
     return { posBuf, normBuf, uvBuf, idxBuf, count: indices.length, idxType: gl.UNSIGNED_SHORT };
   }
 
+  /**
+   * تنشئ مخروطًا مقطوعًا رأسيًا (Frustum) ممتدًا على محور +Y من y=0 حتى y=height.
+   * تُستخدم للأقماع المرورية الناعمة، وأعمدة الإنارة الأسطوانية المستدقة، وجذوع الأشجار!
+   */
+  function createFrustumGeometry(bottomR, topR, height, segments = 20) {
+    const positions = [];
+    const normals = [];
+    const uvs = [];
+    const indices = [];
+
+    const slope = (bottomR - topR) / Math.max(height, 1e-4);
+    const nLen = Math.hypot(1, slope);
+    const nr = 1 / nLen;
+    const ny = slope / nLen;
+
+    for (let i = 0; i <= segments; i++) {
+      const u = i / segments;
+      const a = u * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+
+      // حلقة القاعدة (y = 0, v = 1)
+      positions.push(ca * bottomR, 0, sa * bottomR);
+      normals.push(ca * nr, ny, sa * nr);
+      uvs.push(u, 1);
+
+      // حلقة القمة (y = height, v = 0)
+      positions.push(ca * topR, height, sa * topR);
+      normals.push(ca * nr, ny, sa * nr);
+      uvs.push(u, 0);
+    }
+
+    for (let i = 0; i < segments; i++) {
+      const b = i * 2;
+      // التفاف عكس عقارب الساعة للوجه الخارجي
+      indices.push(b, b + 1, b + 3);
+      indices.push(b, b + 3, b + 2);
+    }
+
+    // غطاء علوي بسيط لإغلاق القمة
+    const topCenter = (segments + 1) * 2;
+    positions.push(0, height, 0);
+    normals.push(0, 1, 0);
+    uvs.push(0.5, 0);
+    for (let i = 0; i <= segments; i++) {
+      const a = (i / segments) * Math.PI * 2;
+      positions.push(Math.cos(a) * topR, height, Math.sin(a) * topR);
+      normals.push(0, 1, 0);
+      uvs.push(0.5, 0);
+    }
+    for (let i = 0; i < segments; i++) {
+      indices.push(topCenter, topCenter + 2 + i, topCenter + 1 + i);
+    }
+
+    const posBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+
+    const normBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(normals), gl.STATIC_DRAW);
+
+    const uvBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uvs), gl.STATIC_DRAW);
+
+    const idxBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+
+    return { posBuf, normBuf, uvBuf, idxBuf, count: indices.length, idxType: gl.UNSIGNED_SHORT };
+  }
+
+  /** تنشئ كرة ناعمة (نصف قطر 0.5) تُستخدم لأغصان الأشجار الطبيعية الواقعية. */
+  function createSphereGeometry(latBands = 10, lonBands = 14) {
+    const positions = [];
+    const normals = [];
+    const uvs = [];
+    const indices = [];
+
+    for (let lat = 0; lat <= latBands; lat++) {
+      const v = lat / latBands;
+      const theta = v * Math.PI;
+      const sinT = Math.sin(theta);
+      const cosT = Math.cos(theta);
+      for (let lon = 0; lon <= lonBands; lon++) {
+        const u = lon / lonBands;
+        const phi = u * Math.PI * 2;
+        const nx = sinT * Math.cos(phi);
+        const ny = cosT;
+        const nz = sinT * Math.sin(phi);
+        positions.push(nx * 0.5, ny * 0.5, nz * 0.5);
+        normals.push(nx, ny, nz);
+        uvs.push(u, v);
+      }
+    }
+
+    for (let lat = 0; lat < latBands; lat++) {
+      for (let lon = 0; lon < lonBands; lon++) {
+        const first = lat * (lonBands + 1) + lon;
+        const second = first + lonBands + 1;
+        indices.push(first, first + 1, second + 1);
+        indices.push(first, second + 1, second);
+      }
+    }
+
+    const posBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
+
+    const normBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(normals), gl.STATIC_DRAW);
+
+    const uvBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uvs), gl.STATIC_DRAW);
+
+    const idxBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+
+    return { posBuf, normBuf, uvBuf, idxBuf, count: indices.length, idxType: gl.UNSIGNED_SHORT };
+  }
+
   const cubeGeo = createCubeGeometry();
   const cylGeo = createCylinderGeometry(20);
+  const coneGeo = createFrustumGeometry(0.18, 0.042, 0.70, 20);
+  const taperPoleGeo = createFrustumGeometry(0.5, 0.34, 1.0, 16);
+  const sphereGeo = createSphereGeometry(10, 14);
 
   // مربع يملأ الشاشة بالكامل لرسم تدرج السماء
   const skyBuf = gl.createBuffer();
@@ -594,6 +740,7 @@
     gl.uniform3fv(meshLocs.uColor, color);
     gl.uniform3fv(meshLocs.uEmissive, emissive);
     gl.uniform1f(meshLocs.uAlpha, alpha);
+    gl.uniform1f(meshLocs.uAlphaCutoff, opts && opts.alphaCutoff ? opts.alphaCutoff : 0.0);
     gl.drawElements(gl.TRIANGLES, geo.count, geo.idxType || gl.UNSIGNED_SHORT, 0);
   }
 
@@ -793,7 +940,35 @@
       drawSoftEllipse(200, 386, 26, 46, 0.65);
     }, false);
 
-    return { asphaltTex, parkingPTex, buildingTex, shopSignTex, plates, carShadowTex };
+    // 7) خامة القمع المروري العاكس (برتقالي ناري + شريطان أبيضان عاكسان)
+    const coneTex = createCanvasTexture(64, 256, (ctx, w, h) => {
+      ctx.fillStyle = "#f2380f";
+      ctx.fillRect(0, 0, w, h);
+      // شريطان عاكسان أبيضان مع ظل خفيف واقعي
+      ctx.fillStyle = "#f8fafc";
+      ctx.fillRect(0, h * 0.22, w, h * 0.16);
+      ctx.fillRect(0, h * 0.54, w, h * 0.14);
+      ctx.fillStyle = "rgba(0,0,0,0.12)";
+      ctx.fillRect(0, h * 0.90, w, h * 0.10);
+    }, false);
+
+    // 8) خامة أسفلت الشارع العام الممتد (داكن غني مع حبيبات حجرية واقعية)
+    const roadTex = createCanvasTexture(512, 256, (ctx, w, h) => {
+      ctx.fillStyle = "#343942";
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 4200; i++) {
+        const x = (i * 89) % w;
+        const y = (i * 151 + Math.floor(i / 6) * 17) % h;
+        const v = 42 + ((i * 23) % 36);
+        ctx.fillStyle = `rgba(${v},${v + 2},${v + 6},0.28)`;
+        ctx.fillRect(x, y, 2, 2);
+      }
+      ctx.fillStyle = "rgba(20,22,26,0.18)";
+      ctx.fillRect(0, h * 0.24, w, 14);
+      ctx.fillRect(0, h * 0.72, w, 14);
+    }, true);
+
+    return { asphaltTex, parkingPTex, buildingTex, shopSignTex, plates, carShadowTex, coneTex, roadTex };
   }
 
   const procTex = createProceduralTextures();
@@ -803,8 +978,21 @@
   // =========================================================================
   // يدعم مصفوفات node.matrix، فهارس UINT32، الخامات المتعددة، الشفافية للزجاج،
   // وتلوين طلاء السيارة (Car_Paint_-_All_Colors) + تحريك العجلات الأربع!
+  // كتالوج السيارات الخمس (موديلات حديثة وكلاسيكية) تعمل جميعها على file:// والسيرفر المحلي
+  const CAR_CATALOG = {
+    sedan:    { label: "Sedan",       title: "Modern Sedan",     targetLen: 4.30, yawOffset: Math.PI, embedKey: "realisticSedan", scriptUrl: "models/realistic-sedan.js", glbUrl: "models/realistic-sedan.glb" },
+    g63:      { label: "G63 AMG",     title: "G63 AMG SUV",      targetLen: 4.42, yawOffset: Math.PI, embedKey: "g63",            scriptUrl: "models/g63.js",             glbUrl: "models/g63.glb" },
+    su7:      { label: "SU7 Max",     title: "SU7 Max Sport",    targetLen: 4.36, yawOffset: Math.PI, embedKey: "su7",            scriptUrl: "models/su7.js",             glbUrl: "models/su7.glb" },
+    camaro70: { label: "'70 Camaro",  title: "'70 Camaro Z28",   targetLen: 4.34, yawOffset: Math.PI, embedKey: "camaro70",       scriptUrl: "models/camaro70.js",        glbUrl: "models/camaro70.glb" },
+    nsx92:    { label: "'92 NSX-R",   title: "'92 Honda NSX-R",  targetLen: 4.24, yawOffset: Math.PI, embedKey: "nsx92",          scriptUrl: "models/nsx92.js",           glbUrl: "models/nsx92.glb" },
+  };
+
   const CAR_MODEL_URLS = {
     realisticSedan: "models/realistic-sedan.glb",
+    g63:            "models/g63.glb",
+    su7:            "models/su7.glb",
+    camaro70:       "models/camaro70.glb",
+    nsx92:          "models/nsx92.glb",
     player:         "models/sedan-sports.glb",
     sedan:          "models/sedan.glb",
     suv:            "models/suv-luxury.glb",
@@ -947,23 +1135,26 @@
       return imageTextures[srcIdx] || whiteTex;
     };
 
-    // قراءة جميع المواد (Materials) ودعم لون الطلاء والزجاج الشفاف والأضواء الحمراء
+    // قراءة جميع المواد (Materials) بما فيها امتداد KHR_materials_pbrSpecularGlossiness وأوراق الأشجار
     const materials = (gltf.materials || []).map((mat) => {
       const pbr = mat.pbrMetallicRoughness || {};
-      const bf = pbr.baseColorFactor || [1, 1, 1, 1];
+      const sg = (mat.extensions && mat.extensions.KHR_materials_pbrSpecularGlossiness) || null;
+      const bf = pbr.baseColorFactor || (sg && sg.diffuseFactor) || [1, 1, 1, 1];
+      const texRef = pbr.baseColorTexture || (sg && sg.diffuseTexture) || null;
       const name = mat.name || "";
       return {
         name,
         baseColor: [bf[0], bf[1], bf[2]],
         alpha: bf[3],
         alphaMode: mat.alphaMode || "OPAQUE",
-        tex: pbr.baseColorTexture ? texToImage(pbr.baseColorTexture.index) : null,
+        tex: texRef ? texToImage(texRef.index) : null,
         isPaint: /car_paint/i.test(name),
         isGlass: /glass_ext|window/i.test(name),
         isRedLight: /glass_-_red/i.test(name),
         isHeadlight: /headlight/i.test(name),
         isTire: /tire|rubber/i.test(name),
         isChrome: /chrome|stainless/i.test(name),
+        isFoliage: /leaf|leaves|foliage/i.test(name),
       };
     });
 
@@ -1016,7 +1207,53 @@
 
     const sceneRoots = gltf.scenes[gltf.scene || 0].nodes || [];
     const fallbackTex = imageTextures[0] || whiteTex;
-    return { nodes: gltf.nodes, sceneRoots, meshes, materials, texture: fallbackTex };
+
+    // حساب الصندوق المحيط الدقيق للمجسم (Bounding Box) لتوحيد حجم وارتفاع كل سيارة تلقائيًا
+    const min = [Infinity, Infinity, Infinity];
+    const max = [-Infinity, -Infinity, -Infinity];
+    const nodeLocalMat = (n) => {
+      if (n.matrix) return n.matrix;
+      let m = mat4Identity();
+      if (n.translation) m = mat4Translate(m, n.translation[0], n.translation[1], n.translation[2]);
+      if (n.rotation) m = mat4Multiply(m, mat4FromQuat(n.rotation));
+      if (n.scale) m = mat4Scale(m, n.scale[0], n.scale[1], n.scale[2]);
+      return m;
+    };
+    const walkBounds = (idx, pm) => {
+      const n = gltf.nodes[idx];
+      if (!n) return;
+      const m = mat4Multiply(pm, nodeLocalMat(n));
+      if (typeof n.mesh === "number") {
+        for (const p of gltf.meshes[n.mesh].primitives) {
+          const a = gltf.accessors[p.attributes.POSITION];
+          if (!a || !a.min || !a.max) continue;
+          for (const cx of [a.min[0], a.max[0]]) {
+            for (const cy of [a.min[1], a.max[1]]) {
+              for (const cz of [a.min[2], a.max[2]]) {
+                const wx = m[0] * cx + m[4] * cy + m[8] * cz + m[12];
+                const wy = m[1] * cx + m[5] * cy + m[9] * cz + m[13];
+                const wz = m[2] * cx + m[6] * cy + m[10] * cz + m[14];
+                if (wx < min[0]) min[0] = wx; if (wx > max[0]) max[0] = wx;
+                if (wy < min[1]) min[1] = wy; if (wy > max[1]) max[1] = wy;
+                if (wz < min[2]) min[2] = wz; if (wz > max[2]) max[2] = wz;
+              }
+            }
+          }
+        }
+      }
+      if (n.children) {
+        for (const c of n.children) walkBounds(c, m);
+      }
+    };
+    for (const r of sceneRoots) walkBounds(r, mat4Identity());
+    const bounds = {
+      min,
+      max,
+      size: [max[0] - min[0], max[1] - min[1], max[2] - min[2]],
+      center: [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5, (min[2] + max[2]) * 0.5],
+    };
+
+    return { nodes: gltf.nodes, sceneRoots, meshes, materials, texture: fallbackTex, bounds };
   }
 
   async function loadGLBModel(url) {
@@ -1026,31 +1263,79 @@
     return parseGLBArrayBuffer(arrayBuf, url);
   }
 
-  // تحميل مجسمات السيارات الواقعية: يبدأ بالموديل المضمّن Base64 (يعمل مباشرة على file:// بدون Python أو سيرفر!)
-  function preloadCarModels() {
-    if (typeof window !== "undefined" && window.__EMBEDDED_GLB__ && window.__EMBEDDED_GLB__.realisticSedan) {
+  /** تحقن ملف JS لموديل Base64 بشكل غير متزامن لتعمل جميع السيارات الـ 5 على file:// دون تجميد الصفحة. */
+  function loadEmbeddedScriptModel(embedKey, scriptUrl) {
+    if (typeof document === "undefined" || !document.createElement) return;
+    if (loadedCarModels[embedKey]) return;
+
+    const decodeNow = () => {
+      if (!window.__EMBEDDED_GLB__ || !window.__EMBEDDED_GLB__[embedKey]) return;
       try {
-        const buf = base64ToArrayBuffer(window.__EMBEDDED_GLB__.realisticSedan);
-        loadedCarModels.realisticSedan = parseGLBArrayBuffer(buf, "embedded:realisticSedan");
-        // تحرير النص الخام من الذاكرة بعد بناء مصفوفات WebGL لتوفير الرام
-        delete window.__EMBEDDED_GLB__.realisticSedan;
+        const buf = base64ToArrayBuffer(window.__EMBEDDED_GLB__[embedKey]);
+        loadedCarModels[embedKey] = parseGLBArrayBuffer(buf, `embedded:${embedKey}`);
+        delete window.__EMBEDDED_GLB__[embedKey];
       } catch (err) {
-        console.warn("Embedded realisticSedan decode failed:", err.message);
+        console.warn(`Embedded ${embedKey} decode failed:`, err.message);
       }
+    };
+
+    if (window.__EMBEDDED_GLB__ && window.__EMBEDDED_GLB__[embedKey]) {
+      decodeNow();
+      return;
     }
 
-    // على بروتوكول file:// نتجاوز طلبات fetch() لمنع تحذيرات CORS غير الضرورية
-    const isFileProtocol = typeof window !== "undefined" && window.location && window.location.protocol === "file:";
-    if (isFileProtocol || typeof fetch !== "function") return;
+    const s = document.createElement("script");
+    s.src = scriptUrl;
+    s.async = true;
+    s.onload = () => {
+      decodeNow();
+      s.remove();
+    };
+    s.onerror = () => s.remove();
+    document.head.appendChild(s);
+  }
 
+  // تحميل مجسمات السيارات الخمس (الحديثة والكلاسيكية) تلقائيًا على file:// والسيرفر المحلي
+  function preloadCarModels() {
+    const isFileProtocol = typeof window !== "undefined" && window.location && window.location.protocol === "file:";
+
+    // 1) السيدان و SU7 المضمّنتان تظهر فورًا في الإطار الأول
+    if (typeof window !== "undefined" && window.__EMBEDDED_GLB__) {
+      if (window.__EMBEDDED_GLB__.realisticSedan) loadEmbeddedScriptModel("realisticSedan", "models/realistic-sedan.js");
+      if (window.__EMBEDDED_GLB__.su7) loadEmbeddedScriptModel("su7", "models/su7.js");
+      if (window.__EMBEDDED_GLB__.realisticTree) loadEmbeddedScriptModel("realisticTree", "models/realistic-tree.js");
+    }
+
+    // 2) باقي السيارات الحديثة والكلاسيكية والشجر الواقعي: على file:// عبر Base64، وعلى السيرفر عبر fetch()
+    const extraKeys = ["g63", "su7", "camaro70", "nsx92"];
+    if (isFileProtocol) {
+      for (const k of extraKeys) {
+        const cfg = CAR_CATALOG[k];
+        if (cfg && !loadedCarModels[cfg.embedKey]) loadEmbeddedScriptModel(cfg.embedKey, cfg.scriptUrl);
+      }
+      if (!loadedCarModels.realisticTree) loadEmbeddedScriptModel("realisticTree", "models/realistic-tree.js");
+      return;
+    }
+
+    if (typeof fetch !== "function") return;
     for (const [key, url] of Object.entries(CAR_MODEL_URLS)) {
       if (loadedCarModels[key]) continue;
       loadGLBModel(url)
         .then((model) => {
           loadedCarModels[key] = model;
         })
-        .catch((err) => {
-          console.warn(`GLB fallback active for ${key}:`, err.message);
+        .catch(() => {
+          const cfg = CAR_CATALOG[key];
+          if (cfg && cfg.scriptUrl) loadEmbeddedScriptModel(cfg.embedKey, cfg.scriptUrl);
+        });
+    }
+    if (!loadedCarModels.realisticTree) {
+      loadGLBModel("models/realistic-tree.glb")
+        .then((model) => {
+          loadedCarModels.realisticTree = model;
+        })
+        .catch(() => {
+          loadEmbeddedScriptModel("realisticTree", "models/realistic-tree.js");
         });
     }
   }
@@ -1069,20 +1354,20 @@
     bayDepth: 5.4,
   };
 
-  // قائمة المواقف الثمانية: 4 مشغولة + 4 فارغة متاحة للركن (N2, N4, W2, E2)
+  // قائمة المواقف الثمانية: 4 سيارات متنوعة (حديثة وكلاسيكية) + 4 مواقف فارغة للركن
   const PARKING_BAYS = [
     // الصف الشمالي (السيارات تواجه -Z داخل الموقف، heading = 0)
-    { id: "N1", x: -6.0,  z: -8.6, heading: 0,              occupied: true,  carColor: [0.76, 0.80, 0.86], style: "sedan" },
+    { id: "N1", x: -6.0,  z: -8.6, heading: 0,              occupied: true,  carColor: [0.82, 0.22, 0.16], style: "camaro70" },
     { id: "N2", x: -2.0,  z: -8.6, heading: 0,              occupied: false },
-    { id: "N3", x:  2.0,  z: -8.6, heading: 0,              occupied: true,  carColor: [0.14, 0.28, 0.56], style: "suv" },
+    { id: "N3", x:  2.0,  z: -8.6, heading: 0,              occupied: true,  carColor: [0.16, 0.18, 0.22], style: "g63" },
     { id: "N4", x:  6.0,  z: -8.6, heading: 0,              occupied: false },
 
     // الصف الغربي (السيارة تواجه -X داخل الموقف، heading = +PI/2)
-    { id: "W1", x: -11.4, z: -2.0, heading:  Math.PI / 2,   occupied: true,  carColor: [0.78, 0.14, 0.18], style: "hatch" },
+    { id: "W1", x: -11.4, z: -2.0, heading:  Math.PI / 2,   occupied: true,  carColor: [0.82, 0.14, 0.16], style: "nsx92" },
     { id: "W2", x: -11.4, z:  2.6, heading:  Math.PI / 2,   occupied: false },
 
     // الصف الشرقي (السيارة تواجه +X داخل الموقف، heading = -PI/2)
-    { id: "E1", x:  11.4, z: -2.0, heading: -Math.PI / 2,   occupied: true,  carColor: [0.84, 0.68, 0.28], style: "taxi" },
+    { id: "E1", x:  11.4, z: -2.0, heading: -Math.PI / 2,   occupied: true,  carColor: [0.88, 0.90, 0.94], style: "sedan" },
     { id: "E2", x:  11.4, z:  2.6, heading: -Math.PI / 2,   occupied: false },
   ];
 
@@ -1179,16 +1464,19 @@
     maxZ: 11.7,
   };
 
-  // حدود خارجية لطريق الدخول حتى لا تخرج السيارة من المشهد
+  // حدود خارجية شاملة للجراج + طريق الدخول + الشارع الرئيسي الممتد (136م طول × 12م عرض)
   const ROAD_BOUNDS = {
     minX: -15.0,
     maxX: 15.0,
     minZ: -12.6,
-    maxZ: 21.0,
+    maxZ: 33.8,
+    avenueMinX: -66.0,
+    avenueMaxX: 66.0,
+    avenueStartZ: 22.0,
     approachHalfWidth: 3.3,
   };
 
-  // مواقع الأشجار المحيطة بالموقف (زخرفة معمارية)
+  // مواقع الأشجار المحيطة بالموقف وعلى جانبي الشارع الرئيسي الممتد
   const TREES = [
     [-19.0, -14.5, 1.15],
     [-19.5,  -4.0, 1.00],
@@ -1203,6 +1491,9 @@
     [ -9.0, -17.0, 1.05],
     [  0.0, -17.6, 1.25],
     [  9.2, -16.8, 1.00],
+    // أشجار صف الشارع الرئيسي (شمال وجنوب الطريق الممتد)
+    [-50, 20.0, 1.15], [-34, 20.0, 1.05], [-20, 20.0, 1.12], [20, 20.0, 1.10], [34, 20.0, 1.18], [50, 20.0, 1.05],
+    [-52, 36.8, 1.20], [-36, 36.8, 1.08], [-18, 36.8, 1.15], [0, 36.8, 1.12], [18, 36.8, 1.18], [36, 36.8, 1.05], [52, 36.8, 1.20],
   ];
 
   // مبانٍ منخفضة التفاصيل في الخلفية لمنح المشهد عمقًا ثلاثي الأبعاد
@@ -1225,13 +1516,17 @@
     wheelbase: 2.64,
     wheelRadius: 0.36,
     wheelWidth: 0.28,
-    maxSpeed: 9.2,
+    maxSpeed: 12.5,
     maxReverse: -4.8,
     maxSteer: 0.62,
   };
 
+  // نسب السرعات الخمس (ناقل حركة أوتوماتيكي 5 نقلات: D1 → D5)
+  const GEAR_MAX_SPEEDS = [0, 2.8, 5.2, 7.8, 10.2, 13.0];
+
   const state = {
-    // حالة سيارة اللاعب (تبدأ أمام بوابة الجراج باتجاه الشمال)
+    // حالة سيارة اللاعب (تبدأ أمام بوابة الجراج باتجاه الشمال والمحرك يعمل)
+    engineOn: true,
     car: {
       x: 0.0,
       z: 15.8,
@@ -1243,6 +1538,11 @@
       reversing: false,
       pitch: 0.0,
       roll: 0.0,
+      gearNum: 1,
+      rpm: 850,
+      shiftCutTimer: 0.0,
+      shiftCooldown: 0.0,
+      engineStarterTimer: 0.0,
     },
 
     // قيم مصفوفة التحجيم (Scaling Matrix) للسيارة وأجزائها
@@ -1260,7 +1560,8 @@
     nightMode: false,
     nightFactor: 0.0, // يتدرج بسلاسة بين 0 (نهار) و 1 (ليل)
 
-    // الموقف المستهدف والركن التلقائي
+    // الموقف المستهدف وموديل سيارة اللاعب (SU7 Max بلون Lava Orange) والركن التلقائي
+    playerCarModel: "su7",
     targetBayId: "N2",
     parkedBayId: null,
     autoPark: {
@@ -1329,6 +1630,8 @@
     pedalBrake: document.getElementById("pedal-brake"),
     pedalGas: document.getElementById("pedal-gas"),
 
+    btnEnginePower: document.getElementById("btn-engine-power"),
+    btnSound: document.getElementById("btn-sound"),
     btnDayNight: document.getElementById("btn-day-night"),
     btnShortcuts: document.getElementById("btn-shortcuts"),
     btnCloseShortcuts: document.getElementById("btn-close-shortcuts"),
@@ -1337,6 +1640,10 @@
     btnFullscreen: document.getElementById("btn-fullscreen"),
     btnToggleUI: document.getElementById("btn-toggle-ui"),
 
+    btnCarToggle: document.getElementById("btn-car-toggle"),
+    carPanelBody: document.getElementById("car-panel-body"),
+    carPillLabel: document.getElementById("car-pill-label"),
+    carModelBtns: Array.from(document.querySelectorAll(".car-model-btn")),
     btnScaleToggle: document.getElementById("btn-scale-toggle"),
     scalePanelBody: document.getElementById("scale-panel-body"),
     btnResetScale: document.getElementById("btn-reset-scale"),
@@ -1416,8 +1723,11 @@
 
     let gear = "P";
     let gearCls = "gear-p";
-    if (state.car.speed > 0.15) {
-      gear = "D";
+    if (!state.engineOn) {
+      gear = "OFF";
+      gearCls = "gear-off";
+    } else if (state.car.speed > 0.15) {
+      gear = `D${state.car.gearNum || 1}`;
       gearCls = "gear-d";
     } else if (state.car.speed < -0.15) {
       gear = "R";
@@ -1512,14 +1822,19 @@
   function findCollision(x, z, yaw) {
     const corners = getCarCorners(x, z, yaw);
 
-    // حدود طريق الدخول خارج البوابة
+    // حدود طريق الدخول والشارع الرئيسي الممتد خارج البوابة
     for (const p of corners) {
-      if (p.z > ROAD_BOUNDS.maxZ) return { name: "Road Boundary" };
-      if (p.z > LOT.gateZ + 0.6 && Math.abs(p.x) > ROAD_BOUNDS.approachHalfWidth && p.x > -4.0) {
-        return { name: "Approach Curb" };
-      }
-      if (p.z > LOT.gateZ + 0.6 && p.x < -ROAD_BOUNDS.approachHalfWidth) {
-        return { name: "Approach Curb" };
+      if (p.z > ROAD_BOUNDS.maxZ) return { name: "Road Curb" };
+      if (p.z > ROAD_BOUNDS.avenueStartZ) {
+        // حرية قيادة كاملة على طول الشارع الرئيسي الممتد من -66 إلى +66
+        if (p.x < ROAD_BOUNDS.avenueMinX || p.x > ROAD_BOUNDS.avenueMaxX) {
+          return { name: "Road End" };
+        }
+      } else if (p.z > LOT.gateZ + 0.6) {
+        // ممر الدخول بين البوابة والشارع الرئيسي
+        if (Math.abs(p.x) > ROAD_BOUNDS.approachHalfWidth) {
+          return { name: "Approach Curb" };
+        }
       }
     }
 
@@ -1583,12 +1898,328 @@
   }
 
   // =========================================================================
-  // 10. نظام التحكم: البوابة، الركن التلقائي، إعادة الضبط، الإدخال
+  // 9.5 محرك الصوت الواقعي (تسجيلات سيارات حقيقية مدمجة Base64 + Web Audio API)
   // =========================================================================
+  const soundEngine = (() => {
+    const AudioCtx = typeof window !== "undefined" ? (window.AudioContext || window.webkitAudioContext) : null;
+    let ctx = null;
+    let masterGain = null;
+    let engineFilter = null;
+    let engineMasterGain = null;
+    let idleGain = null;
+    let loopGain = null;
+    let skidGain = null;
+    let engineIdleSrc = null;
+    let engineLoopSrc = null;
+    let tireSkidSrc = null;
+    let buffers = {};
+    let decoded = false;
+    let decoding = false;
+    let muted = false;
+    let initialized = false;
+    let lastCollisionAt = 0;
+    let lastBrakeScreechAt = 0;
+    let engineStopping = false;
+
+    function startLoops() {
+      if (!ctx || !decoded) return;
+      if (buffers.engineIdle && !engineIdleSrc) {
+        engineIdleSrc = ctx.createBufferSource();
+        engineIdleSrc.buffer = buffers.engineIdle;
+        engineIdleSrc.loop = true;
+        engineIdleSrc.playbackRate.value = 0.78;
+        engineIdleSrc.connect(idleGain);
+        engineIdleSrc.start();
+      }
+      if (buffers.engineLoop && !engineLoopSrc) {
+        engineLoopSrc = ctx.createBufferSource();
+        engineLoopSrc.buffer = buffers.engineLoop;
+        engineLoopSrc.loop = true;
+        engineLoopSrc.playbackRate.value = 0.72;
+        engineLoopSrc.connect(loopGain);
+        engineLoopSrc.start();
+      }
+      if (buffers.tireSkid && !tireSkidSrc) {
+        tireSkidSrc = ctx.createBufferSource();
+        tireSkidSrc.buffer = buffers.tireSkid;
+        tireSkidSrc.loop = true;
+        tireSkidSrc.playbackRate.value = 0.95;
+        tireSkidSrc.connect(skidGain);
+        tireSkidSrc.start();
+      }
+    }
+
+    function decodeEmbeddedAudio() {
+      if (!ctx || decoding || decoded) return;
+      const bundle = typeof window !== "undefined" ? window.__EMBEDDED_AUDIO__ : null;
+      if (!bundle) return;
+      decoding = true;
+      const keys = Object.keys(bundle);
+      Promise.all(
+        keys.map(async (k) => {
+          try {
+            const buf = base64ToArrayBuffer(bundle[k]);
+            buffers[k] = await ctx.decodeAudioData(buf);
+          } catch (err) {
+            console.warn(`Audio decode failed for ${k}:`, err);
+          }
+        })
+      ).then(() => {
+        decoded = true;
+        decoding = false;
+        startLoops();
+      });
+    }
+
+    function unlock() {
+      if (!AudioCtx) return;
+      if (!initialized) {
+        try {
+          ctx = new AudioCtx();
+          masterGain = ctx.createGain();
+          masterGain.gain.value = muted ? 0 : 0.58;
+          masterGain.connect(ctx.destination);
+
+          // سلسلة صوت المحرك الحقيقي (Idle عميق + Loop رياضي عبر Lowpass Filter ديناميكي)
+          engineFilter = ctx.createBiquadFilter();
+          engineFilter.type = "lowpass";
+          engineFilter.frequency.value = 520;
+          engineFilter.Q.value = 1.1;
+
+          engineMasterGain = ctx.createGain();
+          engineMasterGain.gain.value = 0.0;
+          engineFilter.connect(engineMasterGain);
+          engineMasterGain.connect(masterGain);
+
+          idleGain = ctx.createGain();
+          idleGain.gain.value = 0.42;
+          idleGain.connect(engineFilter);
+
+          loopGain = ctx.createGain();
+          loopGain.gain.value = 0.10;
+          loopGain.connect(engineFilter);
+
+          // قناة صوت احتكاك الكوتش بالأسفلت عند الفرملة
+          skidGain = ctx.createGain();
+          skidGain.gain.value = 0.0;
+          skidGain.connect(masterGain);
+
+          initialized = true;
+          decodeEmbeddedAudio();
+        } catch (err) {
+          console.warn("Web Audio init failed:", err);
+        }
+      }
+      if (ctx && ctx.state === "suspended") {
+        ctx.resume().catch(() => {});
+      }
+    }
+
+    function setMuted(nextMuted) {
+      muted = Boolean(nextMuted);
+      if (ui.btnSound) ui.btnSound.classList.toggle("is-muted", muted);
+      if (ctx && masterGain) {
+        masterGain.gain.setTargetAtTime(muted ? 0 : 0.58, ctx.currentTime, 0.04);
+      }
+    }
+
+    function toggleMute() {
+      unlock();
+      setMuted(!muted);
+      showToast(muted ? "Sound: Muted" : "Sound: ON", "info", 1100);
+    }
+
+    function playOneShot(buffer, vol = 0.5, rate = 1.0) {
+      if (!initialized || !ctx || !buffer || muted || ctx.state !== "running") return;
+      const src = ctx.createBufferSource();
+      const g = ctx.createGain();
+      src.buffer = buffer;
+      src.playbackRate.value = rate;
+      g.gain.value = vol;
+      src.connect(g);
+      g.connect(masterGain);
+      src.start();
+    }
+
+    function update(car, throttle, dt, engineOn) {
+      if (!initialized || !ctx || ctx.state !== "running" || !decoded) return;
+      const now = ctx.currentTime;
+      const absSpeed = Math.abs(car.speed);
+      const speedNorm = clamp(absSpeed / CAR_SPECS.maxSpeed, 0, 1);
+
+      if (!engineOn) {
+        engineMasterGain.gain.setTargetAtTime(0.0, now, 0.16);
+        skidGain.gain.setTargetAtTime(0.0, now, 0.05);
+        return;
+      }
+
+      engineStopping = false;
+      const rpmNorm = clamp((car.rpm - 850) / 6000, 0, 1);
+      const isAccel = Math.abs(throttle) > 0.05;
+      const shiftDip = car.shiftCutTimer > 0 ? 0.45 : 1.0;
+
+      // مزج واقعي بين صوت الخمول العميق وصوت الموتور الرياضي حسب الـ RPM والنقلة الحالية
+      if (engineIdleSrc) {
+        engineIdleSrc.playbackRate.setTargetAtTime(0.72 + rpmNorm * 1.15, now, 0.05);
+      }
+      if (engineLoopSrc) {
+        engineLoopSrc.playbackRate.setTargetAtTime(0.68 + rpmNorm * 1.45, now, 0.05);
+      }
+      idleGain.gain.setTargetAtTime(lerp(0.42, 0.12, rpmNorm), now, 0.07);
+      loopGain.gain.setTargetAtTime(lerp(0.10, 0.58, rpmNorm), now, 0.07);
+      engineFilter.frequency.setTargetAtTime(420 + rpmNorm * 2900 + (isAccel ? 350 : 0), now, 0.06);
+      engineMasterGain.gain.setTargetAtTime((0.26 + rpmNorm * 0.34 + (isAccel ? 0.08 : 0)) * shiftDip, now, 0.05);
+
+      // صوت احتكاك الكوتش بالأسفلت الحقيقي عند الفرملة القوية
+      const brakingHard = car.braking && absSpeed > 1.2;
+      if (brakingHard) {
+        const skidVol = clamp((absSpeed - 1.0) / 8.5, 0.12, 0.48);
+        skidGain.gain.setTargetAtTime(skidVol, now, 0.04);
+        if (tireSkidSrc) {
+          tireSkidSrc.playbackRate.setTargetAtTime(0.88 + speedNorm * 0.30, now, 0.05);
+        }
+        const nowMs = performance.now();
+        if (absSpeed > 3.2 && nowMs - lastBrakeScreechAt > 900) {
+          lastBrakeScreechAt = nowMs;
+          playOneShot(buffers.brakeScreech, clamp(absSpeed / 11.0, 0.28, 0.58), 0.96 + Math.random() * 0.08);
+        }
+      } else {
+        skidGain.gain.setTargetAtTime(0.0, now, 0.06);
+      }
+    }
+
+    function playEngineStart() {
+      unlock();
+      engineStopping = false;
+      playOneShot(buffers.ignition, 0.55, 1.0);
+    }
+
+    function playEngineStop() {
+      if (!initialized || !ctx || ctx.state !== "running") return;
+      engineStopping = true;
+      const now = ctx.currentTime;
+      if (engineIdleSrc) engineIdleSrc.playbackRate.setTargetAtTime(0.35, now, 0.18);
+      if (engineLoopSrc) engineLoopSrc.playbackRate.setTargetAtTime(0.35, now, 0.18);
+      engineMasterGain.gain.setTargetAtTime(0.0, now, 0.18);
+    }
+
+    function playShiftPop() {
+      if (!initialized || !ctx || muted || ctx.state !== "running") return;
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(125, t);
+      osc.frequency.exponentialRampToValueAtTime(52, t + 0.07);
+      g.gain.setValueAtTime(0.24, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(t);
+      osc.stop(t + 0.09);
+    }
+
+    function playCollision(intensity = 1.0) {
+      if (!initialized || !ctx || muted || ctx.state !== "running") return;
+      const nowMs = performance.now();
+      if (nowMs - lastCollisionAt < 280) return;
+      lastCollisionAt = nowMs;
+      playOneShot(buffers.crash, clamp(intensity * 0.72, 0.30, 0.85), 0.94 + Math.random() * 0.12);
+    }
+
+    function playGearClick() {
+      if (!initialized || !ctx || muted || ctx.state !== "running") return;
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(800, t);
+      osc.frequency.exponentialRampToValueAtTime(300, t + 0.04);
+      g.gain.setValueAtTime(0.18, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(t);
+      osc.stop(t + 0.06);
+    }
+
+    function playGateSound(opening) {
+      if (!initialized || !ctx || muted || ctx.state !== "running") return;
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(opening ? 440 : 560, t);
+      osc.frequency.exponentialRampToValueAtTime(opening ? 620 : 380, t + 0.18);
+      g.gain.setValueAtTime(0.11, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(t);
+      osc.stop(t + 0.25);
+    }
+
+    function playParkSuccess() {
+      if (!initialized || !ctx || muted || ctx.state !== "running") return;
+      const t = ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, t + i * 0.09);
+        g.gain.setValueAtTime(0.14, t + i * 0.09);
+        g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.09 + 0.35);
+        osc.connect(g);
+        g.connect(masterGain);
+        osc.start(t + i * 0.09);
+        osc.stop(t + i * 0.09 + 0.38);
+      });
+    }
+
+    return {
+      unlock,
+      setMuted,
+      toggleMute,
+      update,
+      playEngineStart,
+      playEngineStop,
+      playShiftPop,
+      playCollision,
+      playGearClick,
+      playGateSound,
+      playParkSuccess,
+    };
+  })();
+
+  // =========================================================================
+  // 10. نظام التحكم: المحرك، البوابة، الركن التلقائي، إعادة الضبط، الإدخال
+  // =========================================================================
+  function toggleEngine(forceState) {
+    const next = typeof forceState === "boolean" ? forceState : !state.engineOn;
+    if (next === state.engineOn) return;
+    state.engineOn = next;
+    if (ui.btnEnginePower) ui.btnEnginePower.classList.toggle("is-on", state.engineOn);
+    if (state.engineOn) {
+      state.car.engineStarterTimer = 0.85;
+      state.car.gearNum = 1;
+      soundEngine.playEngineStart();
+      showToast("Engine Started ✓", "success", 1500);
+    } else {
+      stopAutoPark(true);
+      state.car.gearNum = 1;
+      state.car.shiftCutTimer = 0;
+      soundEngine.playEngineStop();
+      showToast("Engine Stopped", "warning", 1600);
+    }
+    updateTelemetryHUD();
+  }
+
   function toggleGate(forceState) {
     state.gateOpen = typeof forceState === "boolean" ? forceState : !state.gateOpen;
     // حفظ الجهة التي فُتحت منها البوابة حتى تُغلق تلقائيًا بعد عبور السيارة بالكامل
     state.gateOpenedFromSide = state.gateOpen ? getCarGateSide() : null;
+    soundEngine.playGateSound(state.gateOpen);
     syncHUDButtons();
     showToast(state.gateOpen ? "Gate opening..." : "Gate closing...", "info", 1600);
   }
@@ -1661,8 +2292,12 @@
     const car = state.car;
     const waypoints = [];
 
-    // 1) الدخول من خارج الجراج عبر البوابة (غيار أمامي D)
+    // 1) الدخول من خارج الجراج أو من الشارع الرئيسي الممتد عبر البوابة (غيار أمامي D)
     if (car.z > LOT.gateZ - 2.0) {
+      if (car.z > 20.5 && Math.abs(car.x) > 1.2) {
+        waypoints.push({ x: 0.0, z: 25.0, gear: "D" });
+        waypoints.push({ x: 0.0, z: 20.0, gear: "D" });
+      }
       if (Math.abs(car.x) > 0.65 && car.z > LOT.gateZ + 1.5) {
         waypoints.push({ x: 0.0, z: LOT.gateZ + 2.0, gear: "D" });
       }
@@ -1706,6 +2341,7 @@
   function startAutoPark(bayId = state.targetBayId) {
     const bay = BAY_MAP[bayId];
     if (!bay || bay.occupied) return;
+    if (!state.engineOn) toggleEngine(true);
 
     state.targetBayId = bayId;
     // فتح البوابة تلقائيًا فقط إذا كانت السيارة خارج الجراج أو قريبة من المدخل
@@ -1843,6 +2479,7 @@
         state.autoPark.shifting = false;
         state.parkedBayId = bay.id;
         state.wasParked = true;
+        soundEngine.playParkSuccess();
         syncHUDButtons();
         showToast(`Parked Successfully in Bay ${bay.id}! ✓`, "success", 3600);
       } else {
@@ -1887,6 +2524,7 @@
         const hit = findCollision(nextX, nextZ, nextYaw);
         if (hit && !hit.isGate) {
           // حماية إضافية: توقف آمن إذا واجهت عائقًا غير متوقع
+          soundEngine.playCollision(clamp(Math.abs(car.speed) / 4.5, 0.45, 1.0));
           car.speed = 0;
           state.collisionTimer = 1.2;
           state.collisionText = hit.name;
@@ -1901,16 +2539,22 @@
       }
     } else {
       // قيادة يدوية كاملة بواسطة الدركسيون والدواسات وناقل الحركة (D/R) أو لوحة المفاتيح
-      if (state.input.forward) {
-        throttle += 1;
-        state.driveGear = "D";
-      }
-      if (state.input.backward) {
-        throttle -= 1;
-        if (state.car.speed < -0.1) state.driveGear = "R";
-      }
-      if (state.input.gas) {
-        throttle += state.driveGear === "R" ? -1 : 1;
+      const wantsThrottle = state.input.forward || state.input.backward || state.input.gas;
+      if (state.engineOn) {
+        if (state.input.forward) {
+          throttle += 1;
+          state.driveGear = "D";
+        }
+        if (state.input.backward) {
+          throttle -= 1;
+          if (state.car.speed < -0.1) state.driveGear = "R";
+        }
+        if (state.input.gas) {
+          throttle += state.driveGear === "R" ? -1 : 1;
+        }
+      } else if (wantsThrottle && Math.abs(car.speed) < 0.25 && state.elapsed - state.lastGateWarnTime > 2.2) {
+        state.lastGateWarnTime = state.elapsed;
+        showToast("Engine is OFF — press Power (E) to start!", "warning", 2000);
       }
 
       if (state.input.wheelSteer !== null) {
@@ -1958,6 +2602,7 @@
         const hit = findCollision(nextX, nextZ, nextYaw);
         if (hit) {
           // رد فعل بسيط عند التصادم ومنع اختراق الجدار أو السيارات
+          soundEngine.playCollision(clamp(Math.abs(car.speed) / 5.5, 0.4, 1.0));
           car.speed = -car.speed * 0.12;
           if (Math.abs(car.speed) < 0.2) car.speed = 0;
           state.collisionTimer = 1.0;
@@ -1988,11 +2633,55 @@
       state.parkedBayId = parkedIn;
       if (parkedIn && !state.wasParked) {
         state.wasParked = true;
+        soundEngine.playParkSuccess();
         showToast(`Parked Successfully in Bay ${parkedIn}! ✓`, "success", 3400);
       } else if (!parkedIn && Math.abs(car.speed) > 0.5) {
         state.wasParked = false;
       }
     }
+
+    // 3.35) محاكاة الـ RPM ونقلات السرعة الأوتوماتيكية (D1 → D5) مع صوت الموتور
+    if (car.shiftCutTimer > 0) car.shiftCutTimer = Math.max(0, car.shiftCutTimer - dt);
+    if (car.shiftCooldown > 0) car.shiftCooldown = Math.max(0, car.shiftCooldown - dt);
+    if (car.engineStarterTimer > 0) car.engineStarterTimer = Math.max(0, car.engineStarterTimer - dt);
+
+    if (!state.engineOn) {
+      car.gearNum = 1;
+      car.rpm = lerp(car.rpm, 0, clamp(dt * 4.5, 0, 1));
+    } else {
+      const absSpd = Math.abs(car.speed);
+      if (absSpd < 0.25 || car.speed < -0.15) {
+        car.gearNum = 1;
+        const revRpm = 850 + clamp(absSpd / Math.abs(CAR_SPECS.maxReverse), 0, 1) * 2600;
+        const starterBoost = car.engineStarterTimer > 0 ? 900 : 0;
+        car.rpm = lerp(car.rpm, revRpm + starterBoost + (Math.abs(throttle) > 0.05 ? 450 : 0), clamp(dt * 7, 0, 1));
+      } else {
+        const gIdx = clamp(car.gearNum, 1, 5);
+        const lowSpd = GEAR_MAX_SPEEDS[gIdx - 1] * 0.55;
+        const highSpd = GEAR_MAX_SPEEDS[gIdx];
+        const ratio = clamp((absSpd - lowSpd) / Math.max(highSpd - lowSpd, 0.5), 0, 1);
+        const targetRpm = 1100 + ratio * 5800 + (Math.abs(throttle) > 0.05 ? 250 : -150);
+        car.rpm = lerp(car.rpm, clamp(targetRpm, 900, 7100), clamp(dt * 8.5, 0, 1));
+
+        // نقلة للأعلى تلقائيًا (Upshift) عند ارتفاع الـ RPM
+        if (car.gearNum < 5 && car.shiftCooldown <= 0 && car.rpm >= 6250) {
+          car.gearNum += 1;
+          car.shiftCooldown = 0.45;
+          car.shiftCutTimer = 0.14;
+          car.rpm = 3300;
+          soundEngine.playShiftPop();
+        }
+        // نقلة للأسفل تلقائيًا (Downshift) عند انخفاض السرعة
+        else if (car.gearNum > 1 && car.shiftCooldown <= 0 && absSpd < GEAR_MAX_SPEEDS[car.gearNum - 1] * 0.78) {
+          car.gearNum -= 1;
+          car.shiftCooldown = 0.35;
+          car.rpm = Math.min(5400, car.rpm + 900);
+        }
+      }
+    }
+
+    // 3.4) تحديث أصوات المحرك والتسارع والفرامل لحظيًا
+    soundEngine.update(car, state.autoPark.active ? (Math.abs(car.speed) > 0.2 ? 0.6 : 0) : throttle, dt, state.engineOn);
 
     // 3.5) إغلاق البوابة تلقائيًا بمجرد عبور السيارة بالكامل للجهة المقابلة (دخولًا أو خروجًا)
     if (state.gateOpen) {
@@ -2145,35 +2834,138 @@
       drawMesh(cubeGeo, fm, WHITE, plateEm, 1.0, { tex: plateTex, gloss: 0.25 });
     };
 
-    /** ترسم سائقًا ثلاثي الأبعاد جالسًا خلف المقود يلف رأسه ويديه مع اتجاه التوجيه. */
+    /** ترسم شكلًا بيضاويًا ناعمًا باستخدام الكرة الملساء (sphereGeo) لتشكيل أجزاء جسم السائق العضوية. */
+    const drawSmoothEllipsoid = (parent, tx, ty, tz, sx, sy, sz, color, gloss = 0.12) => {
+      let m = mat4Translate(parent, tx, ty, tz);
+      m = mat4Scale(m, sx, sy, sz);
+      drawMesh(sphereGeo, m, color, BLACK, 1.0, { gloss });
+    };
+
+    /** ترسم طرفًا أسطوانيًا مستدقًا موجّهًا بدقة بين نقطتين ثلاثيتي الأبعاد (مثل الذراع والساعد والرقبة وحزام الأمان). */
+    const drawLimbSegment = (parent, x1, y1, z1, x2, y2, z2, rBase, color, gloss = 0.15) => {
+      const dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
+      const len = Math.hypot(dx, dy, dz);
+      if (len < 1e-4) return;
+      const yx = dx / len, yy = dy / len, yz = dz / len;
+      const rx = Math.abs(yy) > 0.9 ? 1 : 0;
+      const ry = Math.abs(yy) > 0.9 ? 0 : 1;
+      let xx = ry * yz;
+      let xy = -rx * yz;
+      let xz = rx * yy - ry * yx;
+      const xLen = Math.hypot(xx, xy, xz) || 1;
+      xx /= xLen; xy /= xLen; xz /= xLen;
+      const zx = xy * yz - xz * yy;
+      const zy = xz * yx - xx * yz;
+      const zz = xx * yy - xy * yx;
+      const d = rBase * 2;
+      const seg = new Float32Array([
+        xx * d,   xy * d,   xz * d,   0,
+        yx * len, yy * len, yz * len, 0,
+        zx * d,   zy * d,   zz * d,   0,
+        x1,       y1,       z1,       1,
+      ]);
+      drawMesh(taperPoleGeo, mat4Multiply(parent, seg), color, BLACK, 1.0, { gloss });
+    };
+
+    /** ترسم سائقًا ثلاثي الأبعاد منحوتًا بأشكال ناعمة ومتناسبة يلف رأسه وذراعيه مع اتجاه التوجيه. */
     const drawDriver = (driverRoot, steer) => {
-      const skinCol  = [0.88, 0.70, 0.56];
-      const hairCol  = [0.12, 0.09, 0.07];
-      const shirtCol = [0.18, 0.26, 0.38];
-      const glassCol = [0.05, 0.06, 0.08];
+      const skinCol   = [0.85, 0.65, 0.51];
+      const hairCol   = [0.10, 0.08, 0.06];
+      const beardCol  = [0.22, 0.16, 0.12];
+      const jacketCol = [0.12, 0.15, 0.21];
+      const collarCol = [0.08, 0.10, 0.14];
+      const shirtCol  = [0.90, 0.91, 0.93];
+      const beltCol   = [0.09, 0.09, 0.11];
+      const lensCol   = [0.04, 0.06, 0.09];
+      const chromeCol = [0.80, 0.83, 0.88];
+      const pantsCol  = [0.14, 0.17, 0.24];
+      const shoeCol   = [0.08, 0.09, 0.11];
 
-      // الجذع والأكتاف
-      drawCube(driverRoot, 0, 0.0, 0, 0.36, 0.34, 0.22, shirtCol);
-      drawCube(driverRoot, 0, 0.13, 0, 0.44, 0.10, 0.20, shirtCol);
-      // الرقبة
-      drawCube(driverRoot, 0, 0.22, -0.01, 0.11, 0.09, 0.11, skinCol);
+      // الجزء السفلي الجالس على المقعد (الحوض، الفخذان، الركبتان، الساقان، والحذاء) بدون إمالة الظهر
+      drawSmoothEllipsoid(driverRoot, 0, -0.17, 0.00, 0.34, 0.17, 0.24, pantsCol, 0.08);
+      // الفخذان الممتدان للأمام فوق وسادة المقعد
+      drawLimbSegment(driverRoot, -0.105, -0.18, -0.02, -0.125, -0.14, -0.36, 0.082, pantsCol, 0.08);
+      drawLimbSegment(driverRoot,  0.105, -0.18, -0.02,  0.125, -0.14, -0.36, 0.082, pantsCol, 0.08);
+      // الركبتان المستديرتان
+      drawSmoothEllipsoid(driverRoot, -0.125, -0.14, -0.36, 0.135, 0.135, 0.135, pantsCol, 0.08);
+      drawSmoothEllipsoid(driverRoot,  0.125, -0.14, -0.36, 0.135, 0.135, 0.135, pantsCol, 0.08);
+      // الساقان المنحنيتان نحو الدواسات (تبقيا فوق أرضية المقصورة حتى في NSX-R المنخفضة)
+      drawLimbSegment(driverRoot, -0.125, -0.14, -0.36, -0.125, -0.35, -0.49, 0.062, pantsCol, 0.08);
+      drawLimbSegment(driverRoot,  0.125, -0.14, -0.36,  0.105, -0.35, -0.51, 0.062, pantsCol, 0.08);
+      // الحذاءان الرياضيان الداكنان
+      drawSmoothEllipsoid(driverRoot, -0.125, -0.37, -0.53, 0.095, 0.075, 0.16, shoeCol, 0.18);
+      drawSmoothEllipsoid(driverRoot,  0.105, -0.37, -0.55, 0.095, 0.075, 0.16, shoeCol, 0.18);
 
-      // الرأس يدور قليلاً نحو اتجاه الانعطاف
-      let headMat = mat4Translate(driverRoot, 0, 0.33, -0.01);
+      // إمالة خفيفة للظهر نحو الخلف لوضعية جلوس طبيعية ومريحة على المقعد
+      const torsoRoot = mat4RotateX(driverRoot, 0.14);
+
+      // الجذع المنحوت (جاكيت جلد داكن فوق تيشيرت أبيض) وأكتاف متناسقة مدمجة بالجسم
+      drawSmoothEllipsoid(torsoRoot, 0, 0.01, 0.01, 0.36, 0.42, 0.23, jacketCol, 0.34);
+      drawSmoothEllipsoid(torsoRoot, 0, 0.085, -0.010, 0.34, 0.22, 0.21, jacketCol, 0.34);
+      drawSmoothEllipsoid(torsoRoot, 0, 0.132, -0.068, 0.108, 0.098, 0.065, shirtCol, 0.05);
+      drawSmoothEllipsoid(torsoRoot, 0, 0.195, 0.022, 0.21, 0.072, 0.18, collarCol, 0.38);
+      drawSmoothEllipsoid(torsoRoot, -0.175, 0.112, 0.0, 0.138, 0.132, 0.140, jacketCol, 0.34);
+      drawSmoothEllipsoid(torsoRoot,  0.175, 0.112, 0.0, 0.138, 0.132, 0.140, jacketCol, 0.34);
+
+      // حزام الأمان القطري الممتد من الكتف الأيسر إلى الخصر الأيمن
+      drawLimbSegment(torsoRoot, -0.13, 0.185, -0.082, 0.14, -0.13, -0.10, 0.019, beltCol, 0.14);
+
+      // الرقبة الأسطوانية الناعمة
+      drawLimbSegment(torsoRoot, 0, 0.17, -0.01, 0, 0.30, -0.02, 0.054, skinCol, 0.12);
+
+      // الرأس المنحوت مع تعويض إمالة الظهر والتفاف طبيعي نحو اتجاه الانعطاف
+      let headMat = mat4Translate(torsoRoot, 0, 0.34, -0.02);
+      headMat = mat4RotateX(headMat, -0.10);
       headMat = mat4RotateY(headMat, steer * 0.45);
-      drawCube(headMat, 0, 0, 0, 0.20, 0.22, 0.20, skinCol);
-      // الشعر الداكن فوق الرأس وخلفه
-      drawCube(headMat, 0, 0.09, 0.01, 0.21, 0.07, 0.21, hairCol);
-      drawCube(headMat, 0, 0.02, 0.09, 0.20, 0.17, 0.04, hairCol);
-      // نظارة شمسية أنيقة على الوجه
-      drawCube(headMat, 0, 0.02, -0.105, 0.16, 0.055, 0.02, glassCol);
+      headMat = mat4RotateZ(headMat, steer * 0.08);
 
-      // الذراعان واليدان ممتدتان نحو المقود وتتحركان مع التوجيه
-      const lift = clamp(steer * 0.06, -0.05, 0.05);
-      drawCube(driverRoot, -0.22, 0.06 + lift, -0.18, 0.09, 0.09, 0.30, shirtCol);
-      drawCube(driverRoot, -0.16, 0.05 + lift, -0.34, 0.08, 0.08, 0.08, skinCol);
-      drawCube(driverRoot,  0.22, 0.06 - lift, -0.18, 0.09, 0.09, 0.30, shirtCol);
-      drawCube(driverRoot,  0.16, 0.05 - lift, -0.34, 0.08, 0.08, 0.08, skinCol);
+      // الجمجمة البيضاوية والفك السفلي والذقن الطبيعي
+      drawSmoothEllipsoid(headMat, 0, 0.016, 0.005, 0.182, 0.218, 0.200, skinCol, 0.12);
+      drawSmoothEllipsoid(headMat, 0, -0.054, -0.015, 0.146, 0.118, 0.162, skinCol, 0.12);
+      // تحديد لحية خفيفة ومهذبة أسفل الذقن فقط (بدون تغطية الفم أو الخدين بشكل مبالغ فيه)
+      drawSmoothEllipsoid(headMat, 0, -0.079, -0.024, 0.134, 0.064, 0.142, beardCol, 0.06);
+      drawSmoothEllipsoid(headMat, 0, -0.044, -0.088, 0.046, 0.012, 0.018, beardCol, 0.06);
+      // الأنف والأذنان
+      drawSmoothEllipsoid(headMat, 0, -0.012, -0.095, 0.030, 0.044, 0.042, skinCol, 0.12);
+      drawSmoothEllipsoid(headMat, -0.090, 0.008, 0.010, 0.026, 0.056, 0.040, skinCol, 0.12);
+      drawSmoothEllipsoid(headMat,  0.090, 0.008, 0.010, 0.026, 0.056, 0.040, skinCol, 0.12);
+
+      // قصة شعر عصرية متعددة الطبقات تغطي أعلى وخلف الرأس وجانبيه بسلاسة
+      drawSmoothEllipsoid(headMat, 0, 0.064, 0.016, 0.194, 0.144, 0.212, hairCol, 0.22);
+      drawSmoothEllipsoid(headMat, 0, 0.005, 0.070, 0.170, 0.136, 0.092, hairCol, 0.22);
+      drawSmoothEllipsoid(headMat, -0.084, 0.032, 0.020, 0.030, 0.090, 0.074, hairCol, 0.22);
+      drawSmoothEllipsoid(headMat,  0.084, 0.032, 0.020, 0.030, 0.090, 0.074, hairCol, 0.22);
+      drawSmoothEllipsoid(headMat, 0, 0.096, -0.048, 0.150, 0.066, 0.112, hairCol, 0.24);
+
+      // نظارة شمسية Aviator ملاصقة للوجه بعدسات لامعة وجسر كروم رفيع بدون بروز جانبي
+      drawSmoothEllipsoid(headMat, -0.036, 0.014, -0.090, 0.052, 0.040, 0.024, lensCol, 0.95);
+      drawSmoothEllipsoid(headMat,  0.036, 0.014, -0.090, 0.052, 0.040, 0.024, lensCol, 0.95);
+      drawSmoothEllipsoid(headMat, 0, 0.026, -0.096, 0.098, 0.007, 0.010, chromeCol, 0.95);
+      drawSmoothEllipsoid(headMat, 0, 0.016, -0.098, 0.022, 0.007, 0.010, chromeCol, 0.95);
+      drawLimbSegment(headMat, -0.060, 0.018, -0.086, -0.086, 0.016, 0.012, 0.0035, chromeCol, 0.95);
+      drawLimbSegment(headMat,  0.060, 0.018, -0.086,  0.086, 0.016, 0.012, 0.0035, chromeCol, 0.95);
+
+      // الذراعان المنثنيتان عند المرفقين نحو المقود وتتحركان بسلاسة مع الدركسيون
+      const lift = clamp(steer * 0.065, -0.06, 0.06);
+      const shiftX = -steer * 0.025;
+      const drawArm = (side, handLift) => {
+        const sx = side * 0.175, sy = 0.11,   sz = 0.0;
+        const ex = side * 0.215, ey = -0.025, ez = -0.17;
+        const hx = side * 0.145 + shiftX, hy = 0.045 + handLift, hz = -0.345;
+        drawLimbSegment(torsoRoot, sx, sy, sz, ex, ey, ez, 0.054, jacketCol, 0.34);
+        drawSmoothEllipsoid(torsoRoot, ex, ey, ez, 0.100, 0.100, 0.100, jacketCol, 0.34);
+        drawLimbSegment(torsoRoot, ex, ey, ez, hx, hy, hz, 0.044, jacketCol, 0.34);
+        drawSmoothEllipsoid(torsoRoot, hx, hy, hz, 0.070, 0.066, 0.086, skinCol, 0.12);
+        // ساعة معصم معدنية على اليد اليسرى
+        if (side < 0) {
+          const wx = lerp(ex, hx, 0.80);
+          const wy = lerp(ey, hy, 0.80);
+          const wz = lerp(ez, hz, 0.80);
+          drawSmoothEllipsoid(torsoRoot, wx, wy, wz, 0.068, 0.060, 0.030, chromeCol, 0.95);
+        }
+      };
+      drawArm(-1,  lift);
+      drawArm( 1, -lift);
     };
 
     // 1) مصفوفة الأصل (Root Matrix) للسيارة كاملة
@@ -2182,39 +2974,81 @@
     root = mat4RotateY(root, yaw);
     root = mat4Scale(root, wholeScale, wholeScale, wholeScale);
 
-    // ظل سيارة واقعي ناعم الحواف يأخذ شكل السيدان المنحني وظلال العجلات الأربع ويتزحزح مع اتجاه الشمس
-    const sunWorldX = -0.14;
-    const sunWorldZ = -0.12;
-    const cyaw = Math.cos(yaw);
-    const syaw = Math.sin(yaw);
-    const shLocalX = sunWorldX * cyaw - sunWorldZ * syaw;
-    const shLocalZ = sunWorldX * syaw + sunWorldZ * cyaw;
-    let shadowMat = mat4Translate(root, shLocalX, 0.016, shLocalZ);
-    shadowMat = mat4Scale(shadowMat, 2.48, 0.004, 4.96);
+    // ظل تلامس خفيف وضيق أسفل السيارة + الإسقاط الواقعي ثلاثي الأبعاد للظل يتم عبر مصفوفة الظل و Stencil Buffer
+    let aoMat = mat4Translate(root, 0, 0.014, 0);
+    aoMat = mat4Scale(aoMat, 2.08, 0.003, 4.30);
     gl.depthMask(false);
     gl.enable(gl.CULL_FACE);
     gl.cullFace(gl.BACK);
-    drawMesh(cubeGeo, shadowMat, [0.02, 0.03, 0.05], BLACK, lerp(0.95, 0.55, state.nightFactor), { tex: procTex.carShadowTex, gloss: 0.0 });
+    drawMesh(cubeGeo, aoMat, [0.02, 0.03, 0.04], BLACK, lerp(0.42, 0.20, state.nightFactor), { tex: procTex.carShadowTex, gloss: 0.0 });
     gl.disable(gl.CULL_FACE);
     gl.depthMask(true);
 
-    // 1.5) رسم السيدان الواقعية متعددة الخامات (realistic-sedan.glb) كخيار أول!
-    const realSedan = loadedCarModels.realisticSedan;
-    if (realSedan) {
-      const s = CAR_MODEL_SCALES.realisticSedan;
-      let modelRoot = mat4RotateY(root, Math.PI);
-      modelRoot = mat4Scale(modelRoot, s, s, s);
+    // 1.4) اختيار الموديل الفعلي لهذه السيارة (من الكتالوج: حديثة أو كلاسيكية)
+    const desiredKey = isPlayer ? state.playerCarModel : style;
+    const catalogCfg = CAR_CATALOG[desiredKey] || CAR_CATALOG.sedan;
+    const activeModel = loadedCarModels[catalogCfg.embedKey] || loadedCarModels.realisticSedan;
+    const isRealSedan = activeModel && activeModel === loadedCarModels.realisticSedan;
+
+    // 1.5) رسم السيدان الواقعية متعددة الخامات أو أي سيارة من الكتالوج (G63, SU7, Camaro 70, NSX 92)
+    if (activeModel) {
+      const b = activeModel.bounds;
+
+      // مصفوفة جسم السيارة الموحّدة (تجمع الميلان pitch/roll والتحجيم bodyScale في فضاء السيارة قبل أي RotateY(PI))
+      // لضمان بقاء الهيكل والسائق ولوحات الأرقام ولمبات الرجوع ملحومة معًا تمامًا أثناء التسارع والفرامل
+      let bodyRoot = mat4RotateX(root, pitch);
+      bodyRoot = mat4RotateZ(bodyRoot, roll);
+      bodyRoot = mat4Scale(bodyRoot, bodyScale, bodyScale, bodyScale);
+
+      // إحداثيات دقيقة لمكان تثبيت اللوحة الأمامية والخلفية على صدام كل سيارة (مقاسة من ملفات GLB)
+      const PLATE_POS = {
+        sedan:    { rearY: 0.56, rearZ: 2.15,  frontY: 0.36, frontZ: -2.145 },
+        g63:      { rearY: 0.62, rearZ: 2.21,  frontY: 0.44, frontZ: -2.21  },
+        su7:      { rearY: 0.52, rearZ: 2.19,  frontY: 0.36, frontZ: -2.19  },
+        camaro70: { rearY: 0.48, rearZ: 2.18,  frontY: 0.36, frontZ: -2.17  },
+        nsx92:    { rearY: 0.46, rearZ: 2.13,  frontY: 0.32, frontZ: -2.13  },
+      };
+      const plateCfg = PLATE_POS[desiredKey] || PLATE_POS.sedan;
+      const rearPlateZ = plateCfg.rearZ;
+      const frontPlateZ = plateCfg.frontZ;
+      const rearPlateY = plateCfg.rearY;
+      const frontPlateY = plateCfg.frontY;
+
+      let modelRoot;
+      if (isRealSedan) {
+        const s = CAR_MODEL_SCALES.realisticSedan;
+        modelRoot = mat4RotateY(root, Math.PI);
+        modelRoot = mat4Scale(modelRoot, s, s, s);
+      } else {
+        // تطبيع تلقائي لأبعاد أي موديل مباشرةً داخل bodyRoot حتى يميل بنفس اتجاه اللوحات والسائق بالضبط
+        const maxLen = Math.max(b.size[0], b.size[2]) || 1;
+        const widthAxis = b.size[0] <= b.size[2] ? b.size[0] : b.size[2];
+        let s = catalogCfg.targetLen / maxLen;
+        if (widthAxis * s > 2.02) s = 2.02 / widthAxis;
+        modelRoot = mat4RotateY(bodyRoot, catalogCfg.yawOffset);
+        modelRoot = mat4Scale(modelRoot, s, s, s);
+        modelRoot = mat4Translate(modelRoot, -b.center[0], -b.min[1], -b.center[2]);
+      }
 
       const opaqueQueue = [];
       const glassQueue = [];
 
-      const collectNode = (nodeIdx, parentMat) => {
-        const node = realSedan.nodes[nodeIdx];
+      const collectNode = (nodeIdx, parentMat, spinChildren = false) => {
+        const node = activeModel.nodes[nodeIdx];
         if (!node) return;
         const name = node.name || "";
-        const isFrontWheel = name === "Wheel_LF" || name === "Wheel_RF";
-        const isAnyWheel = isFrontWheel || name === "Wheel_LR" || name === "Wheel_RR";
-        const isBodyRig = name === "car.Body_119";
+        const isFrontWheel = isRealSedan
+          ? (name === "Wheel_LF" || name === "Wheel_RF")
+          : (name === "3DWheel Front L" || name === "3DWheel Front R" ||
+             name === "z28:Ani_Wheel_FL66" || name === "z28:Ani_Disc_Scale_FR11" ||
+             name === "untitled:Ani_Wheel_FL138" || name === "untitled:Ani_Disc_Scale_FR8");
+        const isRearWheel = isRealSedan
+          ? (name === "Wheel_LR" || name === "Wheel_RR")
+          : (name === "3DWheel Rear L" || name === "3DWheel Rear R" ||
+             name === "z28:Ani_Disc_Scale_BL11" || name === "z28:Ani_Disc_Scale_BR11" ||
+             name === "untitled:Ani_Wheel_BL150" || name === "untitled:Ani_Wheel_BR146");
+        const isAnyWheel = isFrontWheel || isRearWheel;
+        const isBodyRig = isRealSedan && name === "car.Body_119";
 
         let m = parentMat;
         if (node.matrix) {
@@ -2225,10 +3059,18 @@
           if (node.scale) m = mat4Scale(m, node.scale[0], node.scale[1], node.scale[2]);
         }
 
+        let nextSpinChildren = false;
         if (isAnyWheel) {
           if (isFrontWheel) m = mat4RotateY(m, steerAngle);
-          m = mat4RotateX(m, -wheelSpin);
           m = mat4Scale(m, wheelsScale, wheelsScale, wheelsScale);
+          if (name.startsWith("3DWheel ")) {
+            // في SU7 و G63: الكليبر (SM_Brake_) طفل مباشر للعجلة، فنُدوّر الإطار والجنط والديسك فقط ليبقى الكليبر ثابتًا!
+            nextSpinChildren = true;
+          } else {
+            m = mat4RotateX(m, -wheelSpin);
+          }
+        } else if (spinChildren && !/SM_Brake_/i.test(name)) {
+          m = mat4RotateX(m, -wheelSpin);
         } else if (isBodyRig) {
           m = mat4RotateX(m, -pitch);
           m = mat4RotateZ(m, -roll);
@@ -2236,8 +3078,8 @@
         }
 
         if (typeof node.mesh === "number") {
-          for (const prim of realSedan.meshes[node.mesh]) {
-            const mat = prim.matIdx >= 0 ? realSedan.materials[prim.matIdx] : null;
+          for (const prim of activeModel.meshes[node.mesh]) {
+            const mat = prim.matIdx >= 0 ? activeModel.materials[prim.matIdx] : null;
             if (mat && mat.alphaMode === "BLEND") {
               glassQueue.push({ prim, m, mat });
             } else {
@@ -2246,37 +3088,54 @@
           }
         }
         if (node.children) {
-          for (const childIdx of node.children) collectNode(childIdx, m);
+          for (const childIdx of node.children) collectNode(childIdx, m, nextSpinChildren);
         }
       };
 
-      for (const rootIdx of realSedan.sceneRoots) collectNode(rootIdx, modelRoot);
+      for (const rootIdx of activeModel.sceneRoots) collectNode(rootIdx, modelRoot);
 
-      const paintCol = isPlayer ? [0.96, 0.97, 0.99] : color;
+      // تمريرة الظل ثلاثي الأبعاد المسقط فعليًا (Planar Projected Shadow + Stencil لمنع التداخل المزدوج)
+      gl.enable(gl.STENCIL_TEST);
+      gl.stencilFunc(gl.EQUAL, 0, 0xff);
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+      gl.depthMask(false);
+      const shadowProj = mat4ShadowPlane(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2], 0.017);
+      const shadowAlpha = lerp(0.42, 0.16, state.nightFactor);
+      for (const item of opaqueQueue) {
+        const sm = mat4Multiply(shadowProj, item.m);
+        drawMesh(item.prim, sm, [0.02, 0.03, 0.05], BLACK, shadowAlpha, { gloss: 0.0 });
+      }
+      gl.depthMask(true);
+      gl.disable(gl.STENCIL_TEST);
+
+      const paintCol = isPlayer && isRealSedan ? [0.96, 0.97, 0.99] : color;
       const drawItem = ({ prim, m, mat }) => {
         if (!mat) {
           drawMesh(prim, m, paintCol, BLACK, 1.0, { gloss: 0.45 });
           return;
         }
-        if (mat.isPaint) {
+        // طلاء Lava Orange رياضي جذاب لسيارة اللاعب SU7 Max يتناغم مع فراملها الصفراء وسقفها الأسود
+        if (isPlayer && desiredKey === "su7" && mat.name === "untitledMAT_CarPaint_SU7_Base1") {
+          drawMesh(prim, m, [0.98, 0.30, 0.04], BLACK, 1.0, { gloss: 0.92 });
+        } else if (isRealSedan && mat.isPaint) {
           drawMesh(prim, m, paintCol, BLACK, 1.0, { gloss: 0.85 });
         } else if (mat.isRedLight) {
           const em = (isPlayer && braking) ? [1.0, 0.15, 0.08] : ((isPlayer && lightsOn) ? [0.50, 0.05, 0.04] : [0.10, 0.01, 0.01]);
           drawMesh(prim, m, [0.92, 0.08, 0.08], em, mat.alphaMode === "BLEND" ? Math.max(0.75, mat.alpha) : 1.0, { gloss: 0.9 });
-        } else if (mat.isHeadlight) {
-          const em = (isPlayer && lightsOn) ? [0.95, 0.92, 0.75] : BLACK;
-          const col = (isPlayer && lightsOn) ? [1.0, 0.98, 0.90] : mat.baseColor;
-          drawMesh(prim, m, col, em, 1.0, { tex: mat.tex, gloss: 0.92 });
-        } else if (mat.isGlass) {
-          // تفتيح بسيط لشفافية زجاج سيارة اللاعب حتى يظهر السائق بوضوح من الخارج
-          const glassAlpha = isPlayer ? Math.max(0.28, Math.min(0.42, mat.alpha)) : Math.max(0.45, Math.min(0.82, mat.alpha + 0.25));
+        } else if (mat.isHeadlight || /light/i.test(mat.name)) {
+          const em = (isPlayer && lightsOn) ? [0.75, 0.72, 0.56] : BLACK;
+          drawMesh(prim, m, mat.tex ? WHITE : mat.baseColor, em, mat.alphaMode === "BLEND" ? mat.alpha : 1.0, { tex: mat.tex, gloss: 0.92 });
+        } else if (mat.isGlass || /glass|window/i.test(mat.name)) {
+          const glassAlpha = isPlayer ? Math.max(0.28, Math.min(0.42, mat.alpha)) : Math.max(0.38, Math.min(0.78, mat.alpha + 0.18));
           drawMesh(prim, m, [0.08, 0.12, 0.18], BLACK, glassAlpha, { gloss: 0.95 });
-        } else if (mat.isTire) {
+        } else if (mat.isTire || /tyre|rubber/i.test(mat.name)) {
           drawMesh(prim, m, mat.tex ? WHITE : mat.baseColor, BLACK, 1.0, { tex: mat.tex, gloss: 0.1 });
         } else if (mat.isChrome) {
           drawMesh(prim, m, [0.85, 0.88, 0.92], BLACK, 1.0, { tex: mat.tex, gloss: 0.95 });
+        } else if (/paint/i.test(mat.name)) {
+          drawMesh(prim, m, mat.tex ? WHITE : mat.baseColor, BLACK, 1.0, { tex: mat.tex, gloss: 0.82 });
         } else {
-          drawMesh(prim, m, mat.tex ? WHITE : mat.baseColor, BLACK, mat.alphaMode === "BLEND" ? mat.alpha : 1.0, { tex: mat.tex, gloss: 0.28 });
+          drawMesh(prim, m, mat.tex ? WHITE : mat.baseColor, BLACK, mat.alphaMode === "BLEND" ? mat.alpha : 1.0, { tex: mat.tex, gloss: 0.30 });
         }
       };
 
@@ -2284,21 +3143,23 @@
       for (const item of opaqueQueue) drawItem(item);
 
       if (isPlayer) {
-        let driverMat = mat4Translate(root, 0, 0, 0);
-        driverMat = mat4RotateX(driverMat, pitch);
-        driverMat = mat4RotateZ(driverMat, roll);
-        driverMat = mat4Scale(driverMat, bodyScale, bodyScale, bodyScale);
-        driverMat = mat4Translate(driverMat, -0.36, 0.64, -0.05);
+        // ضبط موضع وارتفاع مقعد السائق ليناسب كل سيارة (لاحظ أن NSX-R اليابانية مقودها على اليمين RHD)
+        const driverSeats = {
+          sedan:    { x: -0.36, y: 0.64, z: -0.05 },
+          g63:      { x: -0.36, y: 0.88, z: -0.05 },
+          su7:      { x: -0.36, y: 0.62, z: -0.05 },
+          camaro70: { x: -0.36, y: 0.60, z: -0.05 },
+          nsx92:    { x:  0.36, y: 0.56, z: -0.05 },
+        };
+        const seat = driverSeats[desiredKey] || driverSeats.sedan;
+        const driverMat = mat4Translate(bodyRoot, seat.x, seat.y, seat.z);
         drawDriver(driverMat, steerAngle);
       }
 
       for (const item of glassQueue) drawItem(item);
 
-      // لوحات الأرقام المصرية الأمامية والخلفية (متأثرة بميلان الهيكل والتحجيم)
-      let plateRoot = mat4RotateX(root, pitch);
-      plateRoot = mat4RotateZ(plateRoot, roll);
-      plateRoot = mat4Scale(plateRoot, bodyScale, bodyScale, bodyScale);
-      drawPlates(plateRoot, 0.56, 2.15, 0.36, -2.145);
+      // لوحات الأرقام المصرية الأمامية والخلفية (مرتبطة مباشرة بـ bodyRoot لتتحرك وتميل مع الهيكل بدقة)
+      drawPlates(bodyRoot, rearPlateY, rearPlateZ, frontPlateY, frontPlateZ);
 
       // إضاءة الأرضية أمام السيارة ليلًا + لمبة الرجوع للخلف الصغيرة المدمجة في الصدام الخلفي
       if (isPlayer) {
@@ -2308,8 +3169,8 @@
           drawCube(root,  0.60, 0.03, -4.65, 1.08, 0.01, 5.2, [1.0, 0.96, 0.78], [0.48, 0.45, 0.28], beamAlpha);
         }
         if (reversing) {
-          drawCube(root, -0.28 * bodyScale, 0.72 * bodyScale, 1.96 * bodyScale, 0.10, 0.05, 0.02, [1.0, 1.0, 1.0], [0.85, 0.88, 0.95]);
-          drawCube(root,  0.28 * bodyScale, 0.72 * bodyScale, 1.96 * bodyScale, 0.10, 0.05, 0.02, [1.0, 1.0, 1.0], [0.85, 0.88, 0.95]);
+          drawCube(bodyRoot, -0.28, rearPlateY + 0.14, rearPlateZ - 0.08, 0.10, 0.05, 0.02, [1.0, 1.0, 1.0], [0.85, 0.88, 0.95]);
+          drawCube(bodyRoot,  0.28, rearPlateY + 0.14, rearPlateZ - 0.08, 0.10, 0.05, 0.02, [1.0, 1.0, 1.0], [0.85, 0.88, 0.95]);
         }
       }
       return;
@@ -2500,41 +3361,70 @@
     }
   }
 
-  /** ترسم أرضية الجراج الخرسانية الواقعية والطريق الخارجي والأسهم الصفراء الإرشادية. */
+  /** ترسم أرضية الجراج الخرسانية والمدخل والشارع الرئيسي الممتد (140م × 12.4م). */
   function drawGroundAndRoads() {
     const I = mat4Identity();
-    const grassCol = [0.34, 0.56, 0.30];
-    const sidewalkCol = [0.76, 0.76, 0.74];
+    const grassCol = [0.32, 0.54, 0.28];
+    const sidewalkCol = [0.76, 0.77, 0.75];
     const stripeCol = [0.95, 0.96, 0.98];
     const yellowCol = [0.98, 0.80, 0.12];
 
-    // العشب المحيط الواسع
-    drawCube(I, 0, -0.10, 0, 150, 0.12, 150, grassCol);
+    // العشب المحيط الواسع الممتد حتى الأفق
+    drawCube(I, 0, -0.10, 8, 240, 0.12, 240, grassCol);
 
-    // أرضية الخرسانة/الأسفلت الرئيسية بخامة واقعية (مع آثار إطارات وحبيبات حجرية)
-    const lotTint = [0.82, 0.80, 0.77];
+    // أرضية الخرسانة/الأسفلت الرئيسية للجراج
     let lotM = mat4Translate(I, 0, -0.02, 0);
     lotM = mat4Scale(lotM, 31.0, 0.04, 26.0);
-    drawMesh(cubeGeo, lotM, lotTint, BLACK, 1.0, { tex: procTex.asphaltTex, gloss: 0.04 });
+    drawMesh(cubeGeo, lotM, [0.82, 0.80, 0.77], BLACK, 1.0, { tex: procTex.asphaltTex, gloss: 0.04 });
 
-    // طريق الدخول الجنوبي من الخارج حتى البوابة بنفس خامة الأسفلت
+    // ممر الدخول الجنوبي الواصل بين البوابة والشارع الرئيسي
     let roadM = mat4Translate(I, 0, -0.019, 17.5);
-    roadM = mat4Scale(roadM, 6.8, 0.04, 9.0);
-    drawMesh(cubeGeo, roadM, [0.74, 0.72, 0.70], BLACK, 1.0, { tex: procTex.asphaltTex, gloss: 0.04 });
+    roadM = mat4Scale(roadM, 6.8, 0.04, 9.6);
+    drawMesh(cubeGeo, roadM, [0.76, 0.74, 0.72], BLACK, 1.0, { tex: procTex.asphaltTex, gloss: 0.04 });
 
-    // رصيف خرساني على جانبي طريق الدخول
-    drawCube(I, -3.75, 0.06, 17.5, 0.7, 0.16, 9.2, sidewalkCol);
-    drawCube(I,  3.75, 0.06, 17.5, 0.7, 0.16, 9.2, sidewalkCol);
+    // رصيف خرساني على جانبي ممر الدخول
+    drawCube(I, -3.75, 0.06, 17.2, 0.72, 0.16, 9.6, sidewalkCol);
+    drawCube(I,  3.75, 0.06, 17.2, 0.72, 0.16, 9.6, sidewalkCol);
 
-    // خطوط وسط متقطعة صفراء على طريق الدخول
-    for (let z = 13.5; z <= 20.5; z += 2.2) {
+    // خطوط وسط متقطعة صفراء على ممر الدخول
+    for (let z = 13.5; z <= 19.6; z += 2.2) {
       drawCube(I, 0, 0.008, z, 0.18, 0.01, 1.1, yellowCol);
+    }
+
+    // ممر مشاه (Zebra Crosswalk) عند تقاطع المدخل مع الشارع الرئيسي
+    for (let x = -2.6; x <= 2.6; x += 0.86) {
+      drawCube(I, x, 0.009, 21.3, 0.44, 0.01, 1.25, stripeCol);
+    }
+
+    // === الشارع الرئيسي الممتد ذو الاتجاهين (City Boulevard: 140م عرض × 12.4م عمق) ===
+    let aveM = mat4Translate(I, 0, -0.021, 28.2);
+    aveM = mat4Scale(aveM, 140.0, 0.04, 12.4);
+    drawMesh(cubeGeo, aveM, [0.95, 0.95, 0.97], BLACK, 1.0, { tex: procTex.roadTex, gloss: 0.06 });
+
+    // أرصفة الشارع الرئيسي (مفتوحة عند مدخل الجراج [-3.6, +3.6])
+    drawCube(I, -36.8, 0.08, 21.4, 66.4, 0.18, 1.4, sidewalkCol);
+    drawCube(I,  36.8, 0.08, 21.4, 66.4, 0.18, 1.4, sidewalkCol);
+    drawCube(I,   0.0, 0.08, 35.1, 140.0, 0.18, 1.6, sidewalkCol);
+
+    // خطوط الحافة البيضاء على جانبي الشارع الرئيسي
+    drawCube(I, -36.8, 0.007, 22.35, 66.0, 0.01, 0.18, stripeCol);
+    drawCube(I,  36.8, 0.007, 22.35, 66.0, 0.01, 0.18, stripeCol);
+    drawCube(I,   0.0, 0.007, 34.05, 138.0, 0.01, 0.18, stripeCol);
+
+    // خط المنتصف الأصفر المزدوج الفاصل بين الاتجاهين
+    drawCube(I, 0, 0.008, 28.00, 138.0, 0.01, 0.14, yellowCol);
+    drawCube(I, 0, 0.008, 28.34, 138.0, 0.01, 0.14, yellowCol);
+
+    // خطوط تقسيم المسارات البيضاء المتقطعة على طول الشارع الممتد
+    for (let x = -64; x <= 64; x += 6.2) {
+      drawCube(I, x, 0.007, 25.15, 2.8, 0.01, 0.14, stripeCol);
+      drawCube(I, x, 0.007, 31.15, 2.8, 0.01, 0.14, stripeCol);
     }
 
     // خط توقف أبيض أمام البوابة
     drawCube(I, 0, 0.009, 13.0, 6.2, 0.01, 0.30, stripeCol);
 
-    // أسهم توجيهية صفراء واضحة مثل ألعاب ركن السيارات على الموبايل (برأس مثلث مائل)
+    // أسهم توجيهية صفراء واضحة برأس مثلث مائل
     const drawYellowArrow = (ax, az, rotY) => {
       let am = mat4Translate(I, ax, 0.009, az);
       am = mat4RotateY(am, rotY);
@@ -2549,6 +3439,9 @@
     drawYellowArrow(0, 6.8, 0);
     drawYellowArrow(-2.0, -2.0, 0);
     drawYellowArrow(0, 0.6, 0);
+    // أسهم اتجاه السير على الشارع الرئيسي الممتد
+    drawYellowArrow(-14, 25.15, Math.PI / 2);
+    drawYellowArrow( 14, 31.15, -Math.PI / 2);
   }
 
   /** ترسم المواقف الثمانية بخطوطها البيضاء ومصدات العجلات وأعمدة مؤشرات LED. */
@@ -2676,48 +3569,143 @@
     }
   }
 
-  /** ترسم أعمدة الإنارة في زوايا الجراج والأشجار والمباني المحيطة. */
+  /** ترسم أعمدة الإنارة الأسطوانية الحديثة، الأشجار الطبيعية، الأقماع المرورية المدوّرة، والأبراج. */
   function drawEnvironmentProps() {
     const I = mat4Identity();
 
-    // 4 أعمدة إنارة في أركان الجراج
-    const lampPosts = [
-      [-14.6, -12.0,  1],
-      [ 14.6, -12.0, -1],
-      [-14.6,  10.4,  1],
-      [ 14.6,  10.4, -1],
-    ];
+    // 1) أعمدة الإنارة الواقعية (قاعدة أسطوانية + عمود معدني مستدق + ذراع مائل + كشاف LED)
     const bulbEm = state.nightFactor > 0.15
-      ? [0.95 * state.nightFactor, 0.88 * state.nightFactor, 0.58 * state.nightFactor]
+      ? [1.0 * state.nightFactor, 0.92 * state.nightFactor, 0.64 * state.nightFactor]
       : BLACK;
-    const bulbCol = state.nightFactor > 0.15 ? [1.0, 0.96, 0.82] : [0.88, 0.90, 0.94];
+    const bulbCol = state.nightFactor > 0.15 ? [1.0, 0.97, 0.84] : [0.90, 0.93, 0.97];
 
-    for (const [lx, lz, dir] of lampPosts) {
-      drawCube(I, lx, 0.25, lz, 0.42, 0.50, 0.42, [0.35, 0.39, 0.45]);
-      drawCube(I, lx, 3.0, lz, 0.14, 5.5, 0.14, [0.28, 0.32, 0.38]);
-      drawCube(I, lx + dir * 0.65, 5.7, lz, 1.4, 0.12, 0.18, [0.28, 0.32, 0.38]);
-      drawCube(I, lx + dir * 1.15, 5.58, lz, 0.50, 0.14, 0.30, bulbCol, bulbEm);
+    const drawLampPost = (lx, lz, dirX, dirZ) => {
+      const yaw = Math.atan2(dirX, dirZ);
+      let pm = mat4Translate(I, lx, 0, lz);
+      pm = mat4RotateY(pm, yaw);
 
-      // هالة ضوء ناعمة على الأرض ليلًا أسفل كل عمود إنارة
+      // قاعدة خرسانية + قاعدة معدنية مستدقة
+      let baseM = mat4Scale(pm, 0.44, 0.36, 0.44);
+      drawMesh(taperPoleGeo, baseM, [0.42, 0.45, 0.50], BLACK, 1.0, { gloss: 0.18 });
+      // عمود معدني أسطواني مستدق بطول 5.6م
+      let mastM = mat4Translate(pm, 0, 0.32, 0);
+      mastM = mat4Scale(mastM, 0.18, 5.4, 0.18);
+      drawMesh(taperPoleGeo, mastM, [0.28, 0.32, 0.38], BLACK, 1.0, { gloss: 0.58 });
+      // ذراع معدني مائل للخارج
+      let armM = mat4Translate(pm, 0, 5.62, 0.62);
+      armM = mat4RotateX(armM, -0.18);
+      armM = mat4Scale(armM, 0.08, 0.08, 1.40);
+      drawMesh(cubeGeo, armM, [0.30, 0.34, 0.40], BLACK, 1.0, { gloss: 0.55 });
+      // رأس الكشاف الحديث (Cobra-head LED)
+      drawCube(pm, 0, 5.72, 1.32, 0.34, 0.12, 0.64, [0.20, 0.24, 0.30]);
+      drawCube(pm, 0, 5.64, 1.34, 0.26, 0.05, 0.50, bulbCol, bulbEm);
+
+      // هالة ضوء دائرية ناعمة على الأرض ليلًا
       if (state.nightFactor > 0.2) {
-        drawCube(I, lx + dir * 1.15, 0.014, lz, 5.2, 0.01, 5.2, [1.0, 0.92, 0.65], [0.28, 0.25, 0.14], 0.14 * state.nightFactor);
+        let poolM = mat4Translate(pm, 0, 0.015, 1.35);
+        poolM = mat4Scale(poolM, 6.4, 0.004, 6.4);
+        gl.depthMask(false);
+        gl.enable(gl.CULL_FACE);
+        gl.cullFace(gl.BACK);
+        drawMesh(cubeGeo, poolM, [1.0, 0.90, 0.62], [0.45 * state.nightFactor, 0.38 * state.nightFactor, 0.18 * state.nightFactor], 0.22 * state.nightFactor, { tex: procTex.carShadowTex, gloss: 0.0 });
+        gl.disable(gl.CULL_FACE);
+        gl.depthMask(true);
       }
+    };
+
+    // أعمدة أركان الجراج
+    drawLampPost(-14.6, -12.0,  1, 0);
+    drawLampPost( 14.6, -12.0, -1, 0);
+    drawLampPost(-14.6,  10.4,  1, 0);
+    drawLampPost( 14.6,  10.4, -1, 0);
+    // أعمدة إنارة على جانبي الشارع الرئيسي الممتد
+    for (const lx of [-42, -22, -10, 10, 22, 42]) {
+      drawLampPost(lx, 21.4, 0,  1);
+      drawLampPost(lx, 35.1, 0, -1);
     }
 
-    // الأشجار المحيطة بالجراج
-    for (const [tx, tz, sc] of TREES) {
-      drawCube(I, tx, 0.9 * sc, tz, 0.42 * sc, 1.8 * sc, 0.42 * sc, [0.44, 0.30, 0.20]);
-      drawCube(I, tx, 2.3 * sc, tz, 1.9 * sc, 1.4 * sc, 1.9 * sc, [0.22, 0.52, 0.26]);
-      drawCube(I, tx, 3.3 * sc, tz, 1.3 * sc, 1.0 * sc, 1.3 * sc, [0.28, 0.60, 0.30]);
-    }
+    // 2) الأشجار الواقعية (مجسم GLB بخامة لحاء وأوراق حقيقية مقصوصة بالـ Alpha Cutout + احتياطي سلس أثناء التحميل)
+    const treeModel = loadedCarModels.realisticTree;
+    const drawTreeNode = (nodeIdx, parentMat) => {
+      const node = treeModel.nodes[nodeIdx];
+      if (!node) return;
+      let m = parentMat;
+      if (node.matrix) {
+        m = mat4Multiply(m, node.matrix);
+      } else {
+        if (node.translation) m = mat4Translate(m, node.translation[0], node.translation[1], node.translation[2]);
+        if (node.rotation) m = mat4Multiply(m, mat4FromQuat(node.rotation));
+        if (node.scale) m = mat4Scale(m, node.scale[0], node.scale[1], node.scale[2]);
+      }
+      if (typeof node.mesh === "number") {
+        for (const prim of treeModel.meshes[node.mesh]) {
+          const mat = prim.matIdx >= 0 ? treeModel.materials[prim.matIdx] : null;
+          if (mat && mat.isFoliage) {
+            // أوراق شجر حقيقية بتقنية Alpha Cutout لعزل الخلفية بدقة وحل مشاكل ترتيب العمق
+            drawMesh(prim, m, WHITE, BLACK, 1.0, { tex: mat.tex, gloss: 0.08, alphaCutoff: 0.42 });
+          } else {
+            // جذع وفروع الشجرة بخامة لحاء الخشب الطبيعية
+            drawMesh(prim, m, mat && mat.tex ? WHITE : [0.40, 0.27, 0.17], BLACK, 1.0, { tex: mat ? mat.tex : null, gloss: 0.05 });
+          }
+        }
+      }
+      if (node.children) {
+        for (const childIdx of node.children) drawTreeNode(childIdx, m);
+      }
+    };
 
-    // أقماع المرور البرتقالية والبيضاء على جانبي طريق الدخول وحواف الجراج (بعيدًا عن مسارات Auto-Park)
+    const drawTree = (tx, tz, sc) => {
+      // ظل أرضي دائري ناعم تحت الشجرة
+      let shM = mat4Translate(I, tx - 0.35 * sc, 0.012, tz - 0.28 * sc);
+      shM = mat4Scale(shM, (treeModel ? 3.8 : 2.8) * sc, 0.004, (treeModel ? 3.8 : 2.8) * sc);
+      gl.depthMask(false);
+      gl.enable(gl.CULL_FACE);
+      gl.cullFace(gl.BACK);
+      drawMesh(cubeGeo, shM, [0.02, 0.04, 0.02], BLACK, lerp(0.36, 0.15, state.nightFactor), { tex: procTex.carShadowTex, gloss: 0.0 });
+      gl.disable(gl.CULL_FACE);
+      gl.depthMask(true);
+
+      if (treeModel && treeModel.bounds) {
+        // توحيد ارتفاع الشجرة الواقعية (5.8م × sc) وتثبيت قاعدة الجذع على الأرض y=0 مع تدوير متنوع لكل شجرة
+        const b = treeModel.bounds;
+        const s = (5.8 * sc) / Math.max(b.size[1], 0.01);
+        const yawVar = ((tx * 1.7 + tz * 2.3) % (Math.PI * 2));
+        let tm = mat4Translate(I, tx, 0, tz);
+        tm = mat4RotateY(tm, yawVar);
+        tm = mat4Scale(tm, s, s, s);
+        tm = mat4Translate(tm, -b.center[0], -b.min[1], -b.center[2]);
+        for (const rootIdx of treeModel.sceneRoots) drawTreeNode(rootIdx, tm);
+        return;
+      }
+
+      // شكل احتياطي سلس يظهر فورًا لحين اكتمال تحميل مجسم الشجرة الواقعي
+      let trM = mat4Translate(I, tx, 0, tz);
+      trM = mat4Scale(trM, 0.44 * sc, 2.1 * sc, 0.44 * sc);
+      drawMesh(taperPoleGeo, trM, [0.40, 0.27, 0.17], BLACK, 1.0, { gloss: 0.06 });
+
+      // تاج أوراق الشجرة المكوّن من 5 كرات ناعمة بدرجات خضراء متناسقة
+      const puffs = [
+        [ 0.00, 2.65,  0.00, 1.75, 1.55, 1.75, [0.18, 0.46, 0.21]],
+        [-0.62, 2.35,  0.38, 1.22, 1.12, 1.22, [0.22, 0.52, 0.24]],
+        [ 0.64, 2.42, -0.32, 1.26, 1.14, 1.26, [0.20, 0.49, 0.22]],
+        [ 0.18, 2.38,  0.66, 1.15, 1.08, 1.15, [0.26, 0.58, 0.28]],
+        [-0.12, 3.25, -0.08, 1.22, 1.10, 1.22, [0.28, 0.62, 0.29]],
+      ];
+      for (const [ox, oy, oz, sx, sy, sz, col] of puffs) {
+        let fm = mat4Translate(I, tx + ox * sc, oy * sc, tz + oz * sc);
+        fm = mat4Scale(fm, sx * sc, sy * sc, sz * sc);
+        drawMesh(sphereGeo, fm, col, BLACK, 1.0, { gloss: 0.08 });
+      }
+    };
+    for (const [tx, tz, sc] of TREES) drawTree(tx, tz, sc);
+
+    // 3) الأقماع المرورية الواقعية (مخروط دائري أملس بخامة شرائط عاكسة حمراء وبيضاء)
     const drawTrafficCone = (cx, cz) => {
-      drawCube(I, cx, 0.04, cz, 0.50, 0.08, 0.50, [0.96, 0.16, 0.08]);
-      drawCube(I, cx, 0.22, cz, 0.34, 0.28, 0.34, [0.96, 0.20, 0.08]);
-      drawCube(I, cx, 0.44, cz, 0.26, 0.16, 0.26, [0.97, 0.97, 0.98]);
-      drawCube(I, cx, 0.60, cz, 0.20, 0.16, 0.20, [0.96, 0.20, 0.08]);
-      drawCube(I, cx, 0.72, cz, 0.14, 0.08, 0.14, [0.97, 0.97, 0.98]);
+      // قاعدة مطاطية عريضة
+      drawCube(I, cx, 0.025, cz, 0.46, 0.05, 0.46, [0.88, 0.16, 0.06]);
+      // الجسم المخروطي الدائري الأملس مع الشريطان العاكسان
+      let cm = mat4Translate(I, cx, 0.045, cz);
+      drawMesh(coneGeo, cm, WHITE, BLACK, 1.0, { tex: procTex.coneTex, gloss: 0.28 });
     };
     const cones = [
       [-3.1, 14.2], [-3.1, 16.4], [-3.1, 18.6],
@@ -2737,7 +3725,10 @@
     }
   }
 
-  /** ترسم الإطار الكامل: السماء أولًا، ثم جميع مجسمات الموقف والسيارات. */
+  // اتجاه الشمس الثابت (يُستخدم لكلٍ من الإضاءة وإسقاط الظل المسطح 3D!)
+  const SUN_DIR = [0.55, 0.85, 0.42];
+
+  /** ترسم الإطار الكامل: السماء أولًا، ثم جميع مجسمات الموقف والسيارات والظلال المسقطة. */
   function renderScene() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const width = Math.max(1, Math.floor(canvas.clientWidth * dpr));
@@ -2748,7 +3739,8 @@
     }
 
     gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.clearStencil(0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
 
     // 1) رسم السماء كخلفية كاملة مع تعطيل اختبار العمق مؤقتًا
     gl.disable(gl.DEPTH_TEST);
@@ -2780,7 +3772,7 @@
     activeGeo = null;
     activeTex = null;
     gl.uniformMatrix4fv(meshLocs.uViewProj, false, viewProj);
-    gl.uniform3fv(meshLocs.uLightDir, [0.55, 0.85, 0.42]);
+    gl.uniform3fv(meshLocs.uLightDir, SUN_DIR);
     gl.uniform1f(meshLocs.uNightFactor, state.nightFactor);
     gl.uniform3fv(meshLocs.uCamPos, state.cam.eye);
     gl.uniform3fv(meshLocs.uFogColor, fogCol);
@@ -2851,8 +3843,10 @@
     else if (k === "a" || k === "arrowleft") setDriveInput("left", true);
     else if (k === "d" || k === "arrowright") setDriveInput("right", true);
     else if (k === " ") setDriveInput("brake", true);
+    else if (k === "e" && !e.repeat) toggleEngine();
     else if (k === "g" && !e.repeat) toggleGate();
     else if (k === "l" && !e.repeat) toggleLights();
+    else if (k === "m" && !e.repeat) soundEngine.toggleMute();
     else if (k === "n" && !e.repeat) toggleDayNight();
     else if (k === "c" && !e.repeat) cycleCameraMode();
     else if (k === "z" && !e.repeat) cycleCameraZoom();
@@ -2975,6 +3969,7 @@
     btn.addEventListener("click", () => {
       if (state.autoPark.active) stopAutoPark(false);
       state.driveGear = btn.dataset.setGear;
+      soundEngine.playGearClick();
       syncHUDButtons();
       showToast(state.driveGear === "R" ? "Gear: R (Reverse)" : "Gear: D (Drive)", "info", 1100);
     });
@@ -3020,7 +4015,15 @@
     else startAutoPark(state.targetBayId);
   });
   ui.btnResetCar.addEventListener("click", resetCar);
+  if (ui.btnEnginePower) ui.btnEnginePower.addEventListener("click", () => toggleEngine());
+  if (ui.btnSound) ui.btnSound.addEventListener("click", () => soundEngine.toggleMute());
   ui.btnDayNight.addEventListener("click", toggleDayNight);
+
+  // تفعيل محرك الصوت تلقائيًا مع أول تفاعل من المستخدم (متطلب المتصفحات)
+  const unlockAudioOnce = () => soundEngine.unlock();
+  window.addEventListener("pointerdown", unlockAudioOnce, { passive: true });
+  window.addEventListener("keydown", unlockAudioOnce, { passive: true });
+  window.addEventListener("click", unlockAudioOnce, { passive: true });
   ui.btnResetCamera.addEventListener("click", cycleCameraZoom);
   ui.btnToggleUI.addEventListener("click", () => ui.overlay.classList.toggle("ui-hidden"));
 
@@ -3044,10 +4047,42 @@
     ui.btnFullscreen.classList.toggle("is-fullscreen", Boolean(document.fullscreenElement));
   });
 
+  // لوحة اختيار موديل السيارة (حديثة وكلاسيكية)
+  if (ui.btnCarToggle && ui.carPanelBody) {
+    ui.btnCarToggle.addEventListener("click", () => {
+      const isOpen = ui.carPanelBody.classList.toggle("open");
+      ui.btnCarToggle.setAttribute("aria-expanded", String(isOpen));
+      if (isOpen && ui.scalePanelBody.classList.contains("open")) {
+        ui.scalePanelBody.classList.remove("open");
+        ui.btnScaleToggle.setAttribute("aria-expanded", "false");
+      }
+    });
+  }
+  for (const btn of ui.carModelBtns) {
+    btn.addEventListener("click", () => {
+      const key = btn.dataset.carModel;
+      const cfg = CAR_CATALOG[key];
+      if (!cfg) return;
+      state.playerCarModel = key;
+      if (ui.carPillLabel) ui.carPillLabel.textContent = cfg.label;
+      for (const b of ui.carModelBtns) b.classList.toggle("active", b.dataset.carModel === key);
+      if (!loadedCarModels[cfg.embedKey]) {
+        showToast(`Loading ${cfg.title}...`, "info", 1600);
+        loadEmbeddedScriptModel(cfg.embedKey, cfg.scriptUrl);
+      } else {
+        showToast(`Car: ${cfg.title}`, "success", 1400);
+      }
+    });
+  }
+
   // لوحة منزلقات التحجيم (Scaling Matrix)
   ui.btnScaleToggle.addEventListener("click", () => {
     const isOpen = ui.scalePanelBody.classList.toggle("open");
     ui.btnScaleToggle.setAttribute("aria-expanded", String(isOpen));
+    if (isOpen && ui.carPanelBody && ui.carPanelBody.classList.contains("open")) {
+      ui.carPanelBody.classList.remove("open");
+      ui.btnCarToggle.setAttribute("aria-expanded", "false");
+    }
   });
   ui.btnResetScale.addEventListener("click", resetScale);
 

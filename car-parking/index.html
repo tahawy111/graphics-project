@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>3D Car Parking Simulation — WebGL</title>
   <!-- ملف التنسيقات الرئيسي -->
-  <link rel="stylesheet" href="style.css?v=2" />
+  <link rel="stylesheet" href="style.css?v=4" />
 </head>
 <body>
   <!-- لوحة الرسم الخاصة بـ WebGL التي يُرسم عليها السماء والموقف والسيارات الواقعية والبوابة ثلاثية الأبعاد -->
@@ -45,6 +45,19 @@
           <button type="button" class="cam-btn active" data-cam="chase" title="Chase Camera (C)">Chase</button>
           <button type="button" class="cam-btn" data-cam="top" title="Top-Down Camera (C)">Top</button>
         </div>
+
+        <button type="button" class="icon-btn ui-hideable" id="btn-sound" title="Toggle Sound (M)" aria-label="Toggle Sound">
+          <svg class="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg class="icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
 
         <button type="button" class="icon-btn ui-hideable" id="btn-day-night" title="Toggle Day / Night (N)" aria-label="Toggle Day or Night Mode">
           <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -110,17 +123,55 @@
     <!-- إشعار مؤقت (Toast) أعلى المنتصف -->
     <div id="hud-toast" class="hud-toast" role="status" aria-live="polite"></div>
 
-    <!-- لوحة جانبية قابلة للطي لاستعراض مصفوفة التحجيم (Scaling Matrix) على السيارة -->
+    <!-- لوحة جانبية قابلة للطي لاختيار موديل السيارة (حديث/كلاسيك) ومصفوفة التحجيم -->
     <aside class="scale-panel-wrap ui-hideable" id="scale-panel-wrap">
-      <button type="button" class="scale-toggle-pill" id="btn-scale-toggle" aria-expanded="false" aria-controls="scale-panel-body">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-        </svg>
-        <span>Scale</span>
-        <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polyline points="9 18 15 12 9 6"></polyline>
-        </svg>
-      </button>
+      <div class="left-tools-row">
+        <button type="button" class="scale-toggle-pill" id="btn-car-toggle" aria-expanded="false" aria-controls="car-panel-body">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 17h14M6 17l1.5-6h9L18 17M4 13h16v4H4z"></path>
+            <circle cx="7.5" cy="17.5" r="1.5"></circle>
+            <circle cx="16.5" cy="17.5" r="1.5"></circle>
+          </svg>
+          <span id="car-pill-label">SU7 Max</span>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        </button>
+
+        <button type="button" class="scale-toggle-pill" id="btn-scale-toggle" aria-expanded="false" aria-controls="scale-panel-body">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
+          </svg>
+          <span>Scale</span>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        </button>
+      </div>
+
+      <!-- قائمة اختيار السيارة (موديلات حديثة وكلاسيكية) -->
+      <div class="car-panel-body" id="car-panel-body">
+        <div class="scale-panel-header">
+          <span>Choose Car Model</span>
+        </div>
+        <div class="car-model-list" role="group" aria-label="Choose Car Model">
+          <button type="button" class="car-model-btn" data-car-model="sedan">
+            <span>Modern Sedan</span><small>Modern</small>
+          </button>
+          <button type="button" class="car-model-btn" data-car-model="g63">
+            <span>G63 AMG</span><small>SUV</small>
+          </button>
+          <button type="button" class="car-model-btn active" data-car-model="su7">
+            <span>SU7 Max</span><small>Sport</small>
+          </button>
+          <button type="button" class="car-model-btn" data-car-model="camaro70">
+            <span>'70 Camaro Z28</span><small>Classic</small>
+          </button>
+          <button type="button" class="car-model-btn" data-car-model="nsx92">
+            <span>'92 Honda NSX-R</span><small>Classic</small>
+          </button>
+        </div>
+      </div>
 
       <div class="scale-panel-body" id="scale-panel-body">
         <div class="scale-panel-header">
@@ -203,6 +254,14 @@
         </svg>
       </div>
     </div>
+
+    <!-- 1.5) زر تشغيل وإطفاء المحرك الدائري (Power ON / OFF) أعلى الفتيس -->
+    <button type="button" class="engine-power-btn is-on ui-hideable" id="btn-engine-power" title="Engine Start / Stop (E)" aria-label="Engine Start or Stop">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
+        <line x1="12" y1="2" x2="12" y2="12"></line>
+      </svg>
+    </button>
 
     <!-- 2) ناقل الحركة (الفتيس) منتصف اليمين للتبديل بين قدام (D) و ورا (R) -->
     <div class="gear-shifter-wrap ui-hideable" id="gear-shifter" data-gear="D" role="group" aria-label="Gear Shifter (Drive / Reverse)">
@@ -313,10 +372,11 @@
           <div class="shortcut-item"><kbd>Gas / Brake</kbd><span>Hold pedals to accelerate / stop</span></div>
           <div class="shortcut-item"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑↓←→</kbd><span>Keyboard Drive &amp; Steer</span></div>
           <div class="shortcut-item"><kbd>Space</kbd><span>Brake</span></div>
+          <div class="shortcut-item"><kbd>E</kbd><span>Engine Start / Stop</span></div>
           <div class="shortcut-item"><kbd>G</kbd><span>Open / Close Barrier Gate</span></div>
           <div class="shortcut-item"><kbd>P</kbd><span>Start / Stop Auto-Park</span></div>
           <div class="shortcut-item"><kbd>C</kbd> / <kbd>Z</kbd><span>Camera mode / Cycle zoom</span></div>
-          <div class="shortcut-item"><kbd>L</kbd> / <kbd>N</kbd><span>Headlights / Night Mode</span></div>
+          <div class="shortcut-item"><kbd>L</kbd> / <kbd>N</kbd> / <kbd>M</kbd><span>Headlights / Night / Sound</span></div>
           <div class="shortcut-item"><kbd>R</kbd> / <kbd>Shift+R</kbd><span>Reset camera / Reset car</span></div>
           <div class="shortcut-item"><kbd>H</kbd> / <kbd>F</kbd><span>Hide UI / Fullscreen</span></div>
         </div>
@@ -324,9 +384,12 @@
     </div>
   </div>
 
-  <!-- مجسم السيدان الواقعية المضمّن (Base64) لتعمل الصفحة مباشرة عبر file:// بدون أي سيرفر أو Python -->
+  <!-- حزمة الأصوات الواقعية المسجلة (Base64) لتعمل مباشرة عبر file:// بدون سيرفر -->
+  <script src="sounds/audio-bundle.js"></script>
+  <!-- مجسمات السيارات الأساسية المضمّنة (Base64) لتعمل الصفحة مباشرة عبر file:// بدون أي سيرفر أو Python -->
   <script src="models/realistic-sedan.js"></script>
+  <script src="models/su7.js"></script>
   <!-- ملف الجافاسكريبت الرئيسي للمحاكاة والرسم بـ WebGL -->
-  <script src="script.js?v=3"></script>
+  <script src="script.js?v=7"></script>
 </body>
 </html>
