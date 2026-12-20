@@ -1516,13 +1516,14 @@
     wheelbase: 2.64,
     wheelRadius: 0.36,
     wheelWidth: 0.28,
-    maxSpeed: 12.5,
+    maxSpeed: 16.5,
     maxReverse: -4.8,
     maxSteer: 0.62,
   };
 
-  // نسب السرعات الخمس (ناقل حركة أوتوماتيكي 5 نقلات: D1 → D5)
-  const GEAR_MAX_SPEEDS = [0, 2.8, 5.2, 7.8, 10.2, 13.0];
+  // نسب السرعات الخمس وتسارع كل نقلة (ناقل حركة أوتوماتيكي ناعم وواقعي: D1 → D5)
+  const GEAR_MAX_SPEEDS = [0, 4.0, 7.4, 10.8, 13.8, 17.0];
+  const GEAR_ACCEL      = [0, 3.6, 3.0,  2.5,  2.0,  1.6];
 
   const state = {
     // حالة سيارة اللاعب (تبدأ أمام بوابة الجراج باتجاه الشمال والمحرك يعمل)
@@ -2056,19 +2057,21 @@
       engineStopping = false;
       const rpmNorm = clamp((car.rpm - 850) / 6000, 0, 1);
       const isAccel = Math.abs(throttle) > 0.05;
-      const shiftDip = car.shiftCutTimer > 0 ? 0.45 : 1.0;
+      const inShift = car.shiftCutTimer > 0;
+      const shiftDip = inShift ? 0.55 : 1.0;
+      const rateSmooth = inShift ? 0.14 : 0.08;
 
-      // مزج واقعي بين صوت الخمول العميق وصوت الموتور الرياضي حسب الـ RPM والنقلة الحالية
+      // مزج سلس بين تسجيل الخمول الحقيقي وتسجيل التسارع الرياضي حسب الـ RPM والنقلة الحالية
       if (engineIdleSrc) {
-        engineIdleSrc.playbackRate.setTargetAtTime(0.72 + rpmNorm * 1.15, now, 0.05);
+        engineIdleSrc.playbackRate.setTargetAtTime(0.78 + rpmNorm * 0.77, now, rateSmooth);
       }
       if (engineLoopSrc) {
-        engineLoopSrc.playbackRate.setTargetAtTime(0.68 + rpmNorm * 1.45, now, 0.05);
+        engineLoopSrc.playbackRate.setTargetAtTime(0.75 + rpmNorm * 1.00, now, rateSmooth);
       }
-      idleGain.gain.setTargetAtTime(lerp(0.42, 0.12, rpmNorm), now, 0.07);
-      loopGain.gain.setTargetAtTime(lerp(0.10, 0.58, rpmNorm), now, 0.07);
-      engineFilter.frequency.setTargetAtTime(420 + rpmNorm * 2900 + (isAccel ? 350 : 0), now, 0.06);
-      engineMasterGain.gain.setTargetAtTime((0.26 + rpmNorm * 0.34 + (isAccel ? 0.08 : 0)) * shiftDip, now, 0.05);
+      idleGain.gain.setTargetAtTime(lerp(0.45, 0.16, rpmNorm), now, 0.08);
+      loopGain.gain.setTargetAtTime(lerp(0.08, 0.55, rpmNorm), now, 0.08);
+      engineFilter.frequency.setTargetAtTime(550 + rpmNorm * 3200 + (isAccel ? 400 : 0), now, 0.08);
+      engineMasterGain.gain.setTargetAtTime((0.30 + rpmNorm * 0.34 + (isAccel ? 0.08 : 0)) * shiftDip, now, 0.07);
 
       // صوت احتكاك الكوتش بالأسفلت الحقيقي عند الفرملة القوية
       const brakingHard = car.braking && absSpeed > 1.2;
@@ -2104,19 +2107,10 @@
     }
 
     function playShiftPop() {
-      if (!initialized || !ctx || muted || ctx.state !== "running") return;
-      const t = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = "triangle";
-      osc.frequency.setValueAtTime(125, t);
-      osc.frequency.exponentialRampToValueAtTime(52, t + 0.07);
-      g.gain.setValueAtTime(0.24, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-      osc.connect(g);
-      g.connect(masterGain);
-      osc.start(t);
-      osc.stop(t + 0.09);
+      // النقلة تتم بسلاسة عبر خفض صوت الموتور والـ RPM مؤقتًا بدون أي نغمة اصطناعية مزعجة
+      if (!initialized || !ctx || muted || ctx.state !== "running" || !engineFilter) return;
+      const now = ctx.currentTime;
+      engineFilter.frequency.setTargetAtTime(420, now, 0.06);
     }
 
     function playCollision(intensity = 1.0) {
@@ -2575,7 +2569,8 @@
         if (Math.abs(car.speed) < 0.25) car.speed = 0;
         else car.speed -= Math.sign(car.speed) * 14.0 * dt;
       } else if (throttle > 0) {
-        car.speed = clamp(car.speed + (car.speed < 0 ? 13.0 : 6.2) * dt, CAR_SPECS.maxReverse, CAR_SPECS.maxSpeed);
+        const gAccel = car.speed < 0 ? 13.0 : (GEAR_ACCEL[clamp(car.gearNum, 1, 5)] * (car.shiftCutTimer > 0 ? 0.25 : 1.0));
+        car.speed = clamp(car.speed + gAccel * dt, CAR_SPECS.maxReverse, CAR_SPECS.maxSpeed);
       } else if (throttle < 0) {
         car.speed = clamp(car.speed - (car.speed > 0 ? 13.0 : 4.8) * dt, CAR_SPECS.maxReverse, CAR_SPECS.maxSpeed);
       } else {
@@ -2661,21 +2656,22 @@
         const highSpd = GEAR_MAX_SPEEDS[gIdx];
         const ratio = clamp((absSpd - lowSpd) / Math.max(highSpd - lowSpd, 0.5), 0, 1);
         const targetRpm = 1100 + ratio * 5800 + (Math.abs(throttle) > 0.05 ? 250 : -150);
-        car.rpm = lerp(car.rpm, clamp(targetRpm, 900, 7100), clamp(dt * 8.5, 0, 1));
+        const rpmLerp = car.shiftCutTimer > 0 ? 5.0 : 7.5;
+        car.rpm = lerp(car.rpm, clamp(targetRpm, 900, 7100), clamp(dt * rpmLerp, 0, 1));
 
-        // نقلة للأعلى تلقائيًا (Upshift) عند ارتفاع الـ RPM
-        if (car.gearNum < 5 && car.shiftCooldown <= 0 && car.rpm >= 6250) {
+        // نقلة للأعلى تدريجيًا وبطء واقعي (Upshift) عند ارتفاع الـ RPM
+        if (car.gearNum < 5 && car.shiftCooldown <= 0 && car.rpm >= 6400) {
           car.gearNum += 1;
-          car.shiftCooldown = 0.45;
-          car.shiftCutTimer = 0.14;
-          car.rpm = 3300;
+          car.shiftCooldown = 1.15;
+          car.shiftCutTimer = 0.28;
+          car.rpm = 3400;
           soundEngine.playShiftPop();
         }
-        // نقلة للأسفل تلقائيًا (Downshift) عند انخفاض السرعة
-        else if (car.gearNum > 1 && car.shiftCooldown <= 0 && absSpd < GEAR_MAX_SPEEDS[car.gearNum - 1] * 0.78) {
+        // نقلة للأسفل تدريجيًا (Downshift) عند انخفاض السرعة
+        else if (car.gearNum > 1 && car.shiftCooldown <= 0 && absSpd < GEAR_MAX_SPEEDS[car.gearNum - 1] * 0.72) {
           car.gearNum -= 1;
-          car.shiftCooldown = 0.35;
-          car.rpm = Math.min(5400, car.rpm + 900);
+          car.shiftCooldown = 0.85;
+          car.rpm = Math.min(5200, car.rpm + 750);
         }
       }
     }
