@@ -3229,7 +3229,7 @@
         opaqueQueue = [];
         glassQueue = [];
 
-        const collectNode = (nodeIdx, parentMat, spinChildren = false) => {
+        const collectNode = (nodeIdx, parentMat, childSpinAngle = 0) => {
           const node = activeModel.nodes[nodeIdx];
           if (!node) return;
           const name = node.name || "";
@@ -3247,6 +3247,9 @@
           const isBodyRig = isRealSedan && name === "car.Body_119";
 
           let m = parentMat;
+          if (childSpinAngle !== 0 && !/SM_Brake_/i.test(name)) {
+            m = mat4RotateX(m, childSpinAngle);
+          }
           if (node.matrix) {
             m = mat4Multiply(m, node.matrix);
           } else {
@@ -3255,18 +3258,17 @@
             if (node.scale) m = mat4Scale(m, node.scale[0], node.scale[1], node.scale[2]);
           }
 
-          let nextSpinChildren = false;
+          let nextChildSpinAngle = 0;
           if (isAnyWheel) {
             if (isFrontWheel) m = mat4RotateY(m, steerAngle);
             m = mat4Scale(m, wheelsScale, wheelsScale, wheelsScale);
             if (name.startsWith("3DWheel ")) {
-              // في SU7 و G63: الكليبر (SM_Brake_) طفل مباشر للعجلة، فنُدوّر الإطار والجنط والديسك فقط ليبقى الكليبر ثابتًا!
-              nextSpinChildren = true;
+              // في SU7 و G63: الكليبر (SM_Brake_) طفل مباشر للعجلة، فنُدوّر الإطار والجنط والديسك قبل مصفوفة الطفل (حول محور العجلة) مع مراعاة انعكاس جهة اليمين!
+              const flippedX = node.matrix && node.matrix[0] < 0;
+              nextChildSpinAngle = flippedX ? wheelSpin : -wheelSpin;
             } else {
               m = mat4RotateX(m, -wheelSpin);
             }
-          } else if (spinChildren && !/SM_Brake_/i.test(name)) {
-            m = mat4RotateX(m, -wheelSpin);
           } else if (isBodyRig) {
             m = mat4RotateX(m, -pitch);
             m = mat4RotateZ(m, -roll);
@@ -3284,7 +3286,7 @@
             }
           }
           if (node.children) {
-            for (const childIdx of node.children) collectNode(childIdx, m, nextSpinChildren);
+            for (const childIdx of node.children) collectNode(childIdx, m, nextChildSpinAngle);
           }
         };
 
