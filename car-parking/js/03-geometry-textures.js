@@ -1,38 +1,21 @@
 "use strict";
 
-// =========================================================================
-// 4. إنشاء الـ Buffers للمجسمات الأساسية (Cube + Cylinder + Sky Quad)
-// =========================================================================
-
-/** ينشئ مكعب وحدة مركزه (0,0,0) وأبعاده [-0.5, +0.5] مع المتجهات العمودية (Normals). */
 function createCubeGeometry() {
   const positions = new Float32Array([
-    // الأمام (+Z)
     -0.5, -0.5,  0.5,   0.5, -0.5,  0.5,   0.5,  0.5,  0.5,  -0.5,  0.5,  0.5,
-    // الخلف (-Z)
      0.5, -0.5, -0.5,  -0.5, -0.5, -0.5,  -0.5,  0.5, -0.5,   0.5,  0.5, -0.5,
-    // الأعلى (+Y)
     -0.5,  0.5,  0.5,   0.5,  0.5,  0.5,   0.5,  0.5, -0.5,  -0.5,  0.5, -0.5,
-    // الأسفل (-Y)
     -0.5, -0.5, -0.5,   0.5, -0.5, -0.5,   0.5, -0.5,  0.5,  -0.5, -0.5,  0.5,
-    // اليمين (+X)
      0.5, -0.5,  0.5,   0.5, -0.5, -0.5,   0.5,  0.5, -0.5,   0.5,  0.5,  0.5,
-    // اليسار (-X)
     -0.5, -0.5, -0.5,  -0.5, -0.5,  0.5,  -0.5,  0.5,  0.5,  -0.5,  0.5, -0.5,
   ]);
 
   const normals = new Float32Array([
-    // الأمام
     0, 0, 1,   0, 0, 1,   0, 0, 1,   0, 0, 1,
-    // الخلف
     0, 0, -1,  0, 0, -1,  0, 0, -1,  0, 0, -1,
-    // الأعلى
     0, 1, 0,   0, 1, 0,   0, 1, 0,   0, 1, 0,
-    // الأسفل
     0, -1, 0,  0, -1, 0,  0, -1, 0,  0, -1, 0,
-    // اليمين
     1, 0, 0,   1, 0, 0,   1, 0, 0,   1, 0, 0,
-    // اليسار
     -1, 0, 0,  -1, 0, 0,  -1, 0, 0,  -1, 0, 0,
   ]);
 
@@ -59,19 +42,12 @@ function createCubeGeometry() {
 
   const uvBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, uvBuf);
-  // إحداثيات خامة [0, 1] لكل وجه من أوجه المكعب لعرض صور المباني والأسفلت وعلامة P بوضوح
   const faceUvs = new Float32Array([
-    // الأمام (+Z)
     0, 1,  1, 1,  1, 0,  0, 0,
-    // الخلف (-Z)
     0, 1,  1, 1,  1, 0,  0, 0,
-    // الأعلى (+Y)
     0, 1,  1, 1,  1, 0,  0, 0,
-    // الأسفل (-Y)
     0, 1,  1, 1,  1, 0,  0, 0,
-    // اليمين (+X)
     0, 1,  1, 1,  1, 0,  0, 0,
-    // اليسار (-X)
     0, 1,  1, 1,  1, 0,  0, 0,
   ]);
   gl.bufferData(gl.ARRAY_BUFFER, faceUvs, gl.STATIC_DRAW);
@@ -79,10 +55,6 @@ function createCubeGeometry() {
   return { posBuf, normBuf, uvBuf, idxBuf, count: indices.length, idxType: gl.UNSIGNED_SHORT };
 }
 
-/**
- * ينشئ أسطوانة وحدة ممتدة على محور X (طولها 1 من x=-0.5 إلى x=+0.5 ونصف قطرها 0.5).
- * مناسبة جدًا لرسم عجلات السيارات الدائرية والجنوط، ويمكن تدويرها لرسم أعمدة الإنارة!
- */
 function createCylinderGeometry(segments = 20) {
   const positions = [];
   const normals = [];
@@ -90,7 +62,6 @@ function createCylinderGeometry(segments = 20) {
   const r = 0.5;
   let vIdx = 0;
 
-  // السطح الجانبي المنحني
   for (let i = 0; i <= segments; i++) {
     const a = (i / segments) * Math.PI * 2;
     const ny = Math.cos(a);
@@ -112,7 +83,6 @@ function createCylinderGeometry(segments = 20) {
   }
   vIdx = (segments + 1) * 2;
 
-  // الغطاء الأيمن (+X)
   const rightCenter = vIdx++;
   positions.push(0.5, 0, 0);
   normals.push(1, 0, 0);
@@ -126,7 +96,6 @@ function createCylinderGeometry(segments = 20) {
   }
   vIdx += segments + 1;
 
-  // الغطاء الأيسر (-X)
   const leftCenter = vIdx++;
   positions.push(-0.5, 0, 0);
   normals.push(-1, 0, 0);
@@ -158,10 +127,6 @@ function createCylinderGeometry(segments = 20) {
   return { posBuf, normBuf, uvBuf, idxBuf, count: indices.length, idxType: gl.UNSIGNED_SHORT };
 }
 
-/**
- * تنشئ مخروطًا مقطوعًا رأسيًا (Frustum) ممتدًا على محور +Y من y=0 حتى y=height.
- * تُستخدم للأقماع المرورية الناعمة، وأعمدة الإنارة الأسطوانية المستدقة، وجذوع الأشجار!
- */
 function createFrustumGeometry(bottomR, topR, height, segments = 20) {
   const positions = [];
   const normals = [];
@@ -179,12 +144,10 @@ function createFrustumGeometry(bottomR, topR, height, segments = 20) {
     const ca = Math.cos(a);
     const sa = Math.sin(a);
 
-    // حلقة القاعدة (y = 0, v = 1)
     positions.push(ca * bottomR, 0, sa * bottomR);
     normals.push(ca * nr, ny, sa * nr);
     uvs.push(u, 1);
 
-    // حلقة القمة (y = height, v = 0)
     positions.push(ca * topR, height, sa * topR);
     normals.push(ca * nr, ny, sa * nr);
     uvs.push(u, 0);
@@ -192,12 +155,10 @@ function createFrustumGeometry(bottomR, topR, height, segments = 20) {
 
   for (let i = 0; i < segments; i++) {
     const b = i * 2;
-    // التفاف عكس عقارب الساعة للوجه الخارجي
     indices.push(b, b + 1, b + 3);
     indices.push(b, b + 3, b + 2);
   }
 
-  // غطاء علوي بسيط لإغلاق القمة
   const topCenter = (segments + 1) * 2;
   positions.push(0, height, 0);
   normals.push(0, 1, 0);
@@ -231,7 +192,6 @@ function createFrustumGeometry(bottomR, topR, height, segments = 20) {
   return { posBuf, normBuf, uvBuf, idxBuf, count: indices.length, idxType: gl.UNSIGNED_SHORT };
 }
 
-/** تنشئ كرة ناعمة (نصف قطر 0.5) تُستخدم لأغصان الأشجار الطبيعية الواقعية. */
 function createSphereGeometry(latBands = 10, lonBands = 14) {
   const positions = [];
   const normals = [];
@@ -289,7 +249,6 @@ const coneGeo = createFrustumGeometry(0.18, 0.042, 0.70, 20);
 const taperPoleGeo = createFrustumGeometry(0.5, 0.34, 1.0, 16);
 const sphereGeo = createSphereGeometry(10, 14);
 
-// مربع يملأ الشاشة بالكامل لرسم تدرج السماء
 const skyBuf = gl.createBuffer();
 gl.bindBuffer(gl.ARRAY_BUFFER, skyBuf);
 gl.bufferData(
@@ -298,7 +257,6 @@ gl.bufferData(
   gl.STATIC_DRAW
 );
 
-// دوال مساعدة سريعة لربط ورسم المكعب والأسطوانة ومجسمات GLB
 let activeGeo = null;
 let activeTex = null;
 
@@ -333,7 +291,6 @@ let camFwdX = 0;
 let camFwdZ = -1;
 const staticCarCache = new Map();
 
-// فحص سريع لإخفاء العناصر الواقعة خلف الكاميرا أو خارج مدى الرؤية (Frustum + Distance Culling)
 function isPointVisible(px, pz, radius = 6, maxDist = 100) {
   const dx = px - state.cam.eye[0];
   const dz = pz - state.cam.eye[2];
@@ -390,9 +347,6 @@ function drawCyl(parentMat, color, emissive = BLACK) {
   drawMesh(cylGeo, parentMat, color, emissive, 1.0);
 }
 
-// =========================================================================
-// 4.4 توليد خامات واقعية إجرائية (Procedural Canvas2D Textures)
-// =========================================================================
 function createCanvasTexture(w, h, drawFn, repeat = false) {
   if (typeof document === "undefined" || !document.createElement) return whiteTex;
   const c = document.createElement("canvas");
@@ -423,11 +377,9 @@ function createCanvasTexture(w, h, drawFn, repeat = false) {
 }
 
 function createProceduralTextures() {
-  // 1) خامة الأسفلت الخرساني مع آثار إطارات خفيفة وحبيبات حجرية
   const asphaltTex = createCanvasTexture(512, 512, (ctx, w, h) => {
     ctx.fillStyle = "#8e887f";
     ctx.fillRect(0, 0, w, h);
-    // تدرّج حبيبي خفيف لمحاكاة الخرسانة والأسفلت
     for (let i = 0; i < 6500; i++) {
       const x = (i * 73) % w;
       const y = (i * 197 + Math.floor(i / 8) * 13) % h;
@@ -435,21 +387,18 @@ function createProceduralTextures() {
       ctx.fillStyle = `rgba(${v},${v - 4},${v - 9},0.22)`;
       ctx.fillRect(x, y, 2, 2);
     }
-    // فواصل خرسانية خفيفة
     ctx.strokeStyle = "rgba(70,66,60,0.22)";
     ctx.lineWidth = 2;
     for (let p = 0; p < w; p += 128) {
       ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, h); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(w, p); ctx.stroke();
     }
-    // آثار إطارات ناعمة على الأرضية
     ctx.strokeStyle = "rgba(55,52,48,0.16)";
     ctx.lineWidth = 10;
     ctx.beginPath(); ctx.moveTo(210, 0); ctx.lineTo(210, h); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(302, 0); ctx.lineTo(302, h); ctx.stroke();
   }, true);
 
-  // 2) خامة علامة الموقف الزرقاء (P) للأرضية واللافتة
   const parkingPTex = createCanvasTexture(256, 256, (ctx, w, h) => {
     ctx.fillStyle = "#1d4ed8";
     ctx.fillRect(0, 0, w, h);
@@ -463,16 +412,13 @@ function createProceduralTextures() {
     ctx.fillText("P", w / 2, h / 2 + 8);
   }, false);
 
-  // 3) خامة واجهة الأبراج الزجاجية والخرسانية في الخلفية
   const buildingTex = createCanvasTexture(256, 512, (ctx, w, h) => {
     ctx.fillStyle = "#8a94a0";
     ctx.fillRect(0, 0, w, h);
-    // أعمدة خرسانية رأسية
     ctx.fillStyle = "#a3adb8";
     for (let x = 0; x < w; x += 32) {
       ctx.fillRect(x, 0, 6, h);
     }
-    // صفوف نوافذ زجاجية عاكسة
     for (let y = 12; y < h - 12; y += 26) {
       for (let x = 8; x < w - 8; x += 32) {
         const warm = ((x * 7 + y * 13) % 19) === 0;
@@ -493,7 +439,6 @@ function createProceduralTextures() {
     }
   }, false);
 
-  // 4) خامة لافتة المحل الأحمر بجانب المدخل ("STOP SHOP")
   const shopSignTex = createCanvasTexture(512, 128, (ctx, w, h) => {
     ctx.fillStyle = "#dc2626";
     ctx.fillRect(0, 0, w, h);
@@ -507,23 +452,17 @@ function createProceduralTextures() {
     ctx.fillText("Stop Shop", w / 2, h / 2 + 4);
   }, false);
 
-  // 5) خامات لوحات الأرقام المصرية (EGYPT مصر + أرقام + حروف عربية لكل سيارة)
   const createLicensePlateTexture = (letters, digits) => {
     return createCanvasTexture(256, 96, (ctx, w, h) => {
-      // خلفية اللوحة البيضاء
       ctx.fillStyle = "#f8fafc";
       ctx.fillRect(0, 0, w, h);
-      // الشريط الأزرق العلوي المميز للوحات المصرية
       ctx.fillStyle = "#1d4ed8";
       ctx.fillRect(0, 0, w, 30);
-      // إطار خارجي داكن
       ctx.strokeStyle = "#1e293b";
       ctx.lineWidth = 6;
       ctx.strokeRect(3, 3, w - 6, h - 6);
-      // فاصل رأسي بين الأرقام والحروف
       ctx.fillStyle = "#1e293b";
       ctx.fillRect(w / 2 - 1.5, 30, 3, h - 30);
-      // نص EGYPT مصر أعلى اللوحة
       ctx.fillStyle = "#ffffff";
       ctx.font = "800 18px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
       ctx.textAlign = "left";
@@ -532,12 +471,10 @@ function createProceduralTextures() {
       ctx.textAlign = "right";
       ctx.font = "800 19px 'Segoe UI', Tahoma, Arial, sans-serif";
       ctx.fillText("مصر", w - 14, 16);
-      // الأرقام على اليسار
       ctx.fillStyle = "#0f172a";
       ctx.font = "900 32px -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(digits, w * 0.25, 65);
-      // الحروف العربية على اليمين
       ctx.font = "900 31px 'Segoe UI', Tahoma, Arial, sans-serif";
       ctx.fillText(letters, w * 0.75, 64);
     }, false);
@@ -551,11 +488,9 @@ function createProceduralTextures() {
     E1:     createLicensePlateTexture("د هـ و", "6 1 8 4"),
   };
 
-  // 6) خامة ظل سيارة واقعي ناعم الحواف (Ambient Occlusion + شكل سيدان انسيابي + ظلال العجلات الأربع)
   const carShadowTex = createCanvasTexture(256, 512, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
 
-    // دالة لرسم بيضاوي ناعم التلاشي بدون الاعتماد على ctx.filter لضمان عملها في كل المتصفحات
     const drawSoftEllipse = (cx, cy, rx, ry, innerAlpha) => {
       ctx.save();
       ctx.translate(cx, cy);
@@ -572,24 +507,19 @@ function createProceduralTextures() {
       ctx.restore();
     };
 
-    // الهالة الخارجية الناعمة (Penumbra) على شكل السيارة المنحني
     drawSoftEllipse(w * 0.5, h * 0.5, 112, 236, 0.36);
-    // قلب الظل أسفل الهيكل مع تضييق خفيف عند الصدامين الأمامي والخلفي
     drawSoftEllipse(w * 0.5, h * 0.5,  80, 192, 0.56);
     drawSoftEllipse(w * 0.5, h * 0.20, 68,  66, 0.34);
     drawSoftEllipse(w * 0.5, h * 0.80, 68,  66, 0.34);
-    // ظلال التلامس الداكنة أسفل العجلات الأربع لتثبيت السيارة بصريًا على الأسفلت
     drawSoftEllipse(56,  114, 26, 46, 0.65);
     drawSoftEllipse(200, 114, 26, 46, 0.65);
     drawSoftEllipse(56,  386, 26, 46, 0.65);
     drawSoftEllipse(200, 386, 26, 46, 0.65);
   }, false);
 
-  // 7) خامة القمع المروري العاكس (برتقالي ناري + شريطان أبيضان عاكسان)
   const coneTex = createCanvasTexture(64, 256, (ctx, w, h) => {
     ctx.fillStyle = "#f2380f";
     ctx.fillRect(0, 0, w, h);
-    // شريطان عاكسان أبيضان مع ظل خفيف واقعي
     ctx.fillStyle = "#f8fafc";
     ctx.fillRect(0, h * 0.22, w, h * 0.16);
     ctx.fillRect(0, h * 0.54, w, h * 0.14);
@@ -597,7 +527,6 @@ function createProceduralTextures() {
     ctx.fillRect(0, h * 0.90, w, h * 0.10);
   }, false);
 
-  // 8) خامة أسفلت الشارع العام الممتد (داكن غني مع حبيبات حجرية واقعية)
   const roadTex = createCanvasTexture(512, 256, (ctx, w, h) => {
     ctx.fillStyle = "#343942";
     ctx.fillRect(0, 0, w, h);

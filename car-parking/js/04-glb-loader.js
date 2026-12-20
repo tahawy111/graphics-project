@@ -1,11 +1,5 @@
 "use strict";
 
-// =========================================================================
-// 4.5 محمّل مجسمات GLB النقي متعدد الخامات (Multi-Material Pure WebGL GLB)
-// =========================================================================
-// يدعم مصفوفات node.matrix، فهارس UINT32، الخامات المتعددة، الشفافية للزجاج،
-// وتلوين طلاء السيارة (Car_Paint_-_All_Colors) + تحريك العجلات الأربع!
-// كتالوج السيارات الخمس (موديلات حديثة وكلاسيكية) تعمل جميعها على file:// والسيرفر المحلي
 const CAR_CATALOG = {
   sedan:    { label: "Sedan",       title: "Modern Sedan",     targetLen: 4.30, yawOffset: Math.PI, embedKey: "realisticSedan", scriptUrl: "models/realistic-sedan.js", glbUrl: "models/realistic-sedan.glb" },
   g63:      { label: "G63 AMG",     title: "G63 AMG SUV",      targetLen: 4.42, yawOffset: Math.PI, embedKey: "g63",            scriptUrl: "models/g63.js",             glbUrl: "models/g63.glb" },
@@ -27,7 +21,6 @@ const CAR_MODEL_URLS = {
   taxi:           "models/taxi.glb",
 };
 
-// معامل تحجيم مناسب لكل موديل ليتطابق مع حجم الموقف (3.4×5.4م) وصندوق التصادم
 const CAR_MODEL_SCALES = {
   realisticSedan: 0.86,
   player:         1.54,
@@ -60,7 +53,6 @@ function getAccessorTypedArray(gltf, binBytes, accIdx) {
 
   if (!stride || stride === compSize * numComps) {
     const Ctor = makeArray(0).constructor;
-    // حماية من أخطاء المحاذاة في الذاكرة (byteOffset alignment) باستخدام slice عند الحاجة
     if (byteOffset % Ctor.BYTES_PER_ELEMENT !== 0) {
       const copy = binBytes.slice(
         (bv.byteOffset || 0) + (acc.byteOffset || 0),
@@ -116,7 +108,6 @@ function loadTextureFromSource(srcKey, urlOrBlobUrl, revokeOnLoad = false) {
   return tex;
 }
 
-/** تحوّل نص Base64 (المضمّن في ملف JS للعمل على file://) إلى ArrayBuffer ثنائي. */
 function base64ToArrayBuffer(b64) {
   const bin = atob(b64);
   const len = bin.length;
@@ -127,7 +118,6 @@ function base64ToArrayBuffer(b64) {
   return bytes.buffer;
 }
 
-/** تحلل محتوى GLB ثنائي (ArrayBuffer) وتبني الـ Buffers والخامات وشجرة العقد. */
 function parseGLBArrayBuffer(arrayBuf, sourceId) {
   const dv = new DataView(arrayBuf);
   const magic = dv.getUint32(0, true);
@@ -149,7 +139,6 @@ function parseGLBArrayBuffer(arrayBuf, sourceId) {
     offset = chunkStart + chunkLen;
   }
 
-  // تحميل جميع الصور المضمّنة أو الخارجية داخل مصفوفة imagesTextures
   const baseDir = sourceId.includes("/") ? sourceId.slice(0, sourceId.lastIndexOf("/") + 1) : "";
   const imageTextures = (gltf.images || []).map((imgDef, idx) => {
     if (typeof imgDef.bufferView === "number") {
@@ -171,7 +160,6 @@ function parseGLBArrayBuffer(arrayBuf, sourceId) {
     return imageTextures[srcIdx] || whiteTex;
   };
 
-  // قراءة جميع المواد (Materials) بما فيها امتداد KHR_materials_pbrSpecularGlossiness وأوراق الأشجار
   const materials = (gltf.materials || []).map((mat) => {
     const pbr = mat.pbrMetallicRoughness || {};
     const sg = (mat.extensions && mat.extensions.KHR_materials_pbrSpecularGlossiness) || null;
@@ -194,7 +182,6 @@ function parseGLBArrayBuffer(arrayBuf, sourceId) {
     };
   });
 
-  // إنشاء الـ Buffers لكل Mesh داخل ملف الـ GLB
   const meshes = gltf.meshes.map((mesh) => {
     return mesh.primitives.map((prim) => {
       const pos = getAccessorTypedArray(gltf, binBytes, prim.attributes.POSITION);
@@ -207,7 +194,6 @@ function parseGLBArrayBuffer(arrayBuf, sourceId) {
       let idx = getAccessorTypedArray(gltf, binBytes, prim.indices);
       let idxType = gltf.accessors[prim.indices].componentType;
 
-      // تحويل الفهارس من Uint32 إلى Uint16 تلقائيًا إذا كانت أصغر من 65535 أو لم يتوفر OES_element_index_uint
       if (idxType === 5125 && !uintExt) {
         idx = new Uint16Array(idx);
         idxType = gl.UNSIGNED_SHORT;
@@ -244,7 +230,6 @@ function parseGLBArrayBuffer(arrayBuf, sourceId) {
   const sceneRoots = gltf.scenes[gltf.scene || 0].nodes || [];
   const fallbackTex = imageTextures[0] || whiteTex;
 
-  // حساب الصندوق المحيط الدقيق للمجسم (Bounding Box) لتوحيد حجم وارتفاع كل سيارة تلقائيًا
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
   const nodeLocalMat = (n) => {
@@ -299,7 +284,6 @@ async function loadGLBModel(url) {
   return parseGLBArrayBuffer(arrayBuf, url);
 }
 
-/** تحقن ملف JS لموديل Base64 بشكل غير متزامن لتعمل جميع السيارات الـ 5 على file:// دون تجميد الصفحة. */
 function loadEmbeddedScriptModel(embedKey, scriptUrl) {
   if (typeof document === "undefined" || !document.createElement) return;
   if (loadedCarModels[embedKey]) return;
@@ -331,11 +315,9 @@ function loadEmbeddedScriptModel(embedKey, scriptUrl) {
   document.head.appendChild(s);
 }
 
-// تحميل مجسمات السيارات الخمس والشجر الواقعي بشكل غير متزامن (لا يعطّل ظهور المشهد على GitHub Pages أو file://)
 function preloadCarModels() {
   const isFileProtocol = typeof window !== "undefined" && window.location && window.location.protocol === "file:";
 
-  // 1) على file://: تحميل حزم Base64 بشكل غير متزامن (بدون حجب الرسم الأول للمشهد)
   const fileOrder = ["su7", "sedan", "g63", "camaro70", "nsx92"];
   if (isFileProtocol) {
     for (const k of fileOrder) {
@@ -346,7 +328,6 @@ function preloadCarModels() {
     return;
   }
 
-  // 2) على السيرفر / GitHub Pages: تحميل ملفات GLB مباشرةً بالأولوية (سيارة اللاعب والشجر أولًا، ثم باقي السيارات)
   if (typeof fetch !== "function") return;
   const priorityAssets = [
     { key: "su7",            url: "models/su7.glb",             fallback: "models/su7.js" },

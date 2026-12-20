@@ -1,15 +1,10 @@
 "use strict";
 
-// =========================================================================
-// 8. كشف التصادم ثنائي الأبعاد (2D SAT: OBB للسيارة × AABB للعوائق)
-// =========================================================================
-/** تُرجع أركان السيارة الأربعة في المستوى الأفقي (X, Z) بعد التدوير والتحجيم. */
 function getCarCorners(x, z, yaw) {
   const hw = CAR_SPECS.halfWidth * state.scale.whole * Math.max(0.9, state.scale.body);
   const hl = CAR_SPECS.halfLength * state.scale.whole * Math.max(0.9, state.scale.body);
   const c = Math.cos(yaw);
   const s = Math.sin(yaw);
-  // المحاور المحلية: Right = (cos, -sin)، Forward = (-sin, -cos)
   const rx = c * hw, rz = -s * hw;
   const fx = -s * hl, fz = -c * hl;
   return [
@@ -54,32 +49,26 @@ function obbIntersectsAABB(corners, yaw, box) {
   return true;
 }
 
-/** تفحص إذا كان الموضع المقترح للسيارة يصطدم بأي سور أو سيارة أو بالبوابة المغلقة. */
 function findCollision(x, z, yaw) {
   const corners = getCarCorners(x, z, yaw);
 
-  // حدود طريق الدخول والشارع الرئيسي الممتد خارج البوابة
   for (const p of corners) {
     if (p.z > ROAD_BOUNDS.maxZ) return { name: "Road Curb" };
     if (p.z > ROAD_BOUNDS.avenueStartZ) {
-      // حرية قيادة كاملة على طول الشارع الرئيسي الممتد من -66 إلى +66
       if (p.x < ROAD_BOUNDS.avenueMinX || p.x > ROAD_BOUNDS.avenueMaxX) {
         return { name: "Road End" };
       }
     } else if (p.z > LOT.gateZ + 0.6) {
-      // ممر الدخول بين البوابة والشارع الرئيسي
       if (Math.abs(p.x) > ROAD_BOUNDS.approachHalfWidth) {
         return { name: "Approach Curb" };
       }
     }
   }
 
-  // البوابة المغلقة
   if (state.gateAngle < 0.85 && obbIntersectsAABB(corners, yaw, GATE_OBSTACLE)) {
     return GATE_OBSTACLE;
   }
 
-  // الأسوار وكشك الحارس والسيارات المركونة
   for (const obs of STATIC_OBSTACLES) {
     if (obbIntersectsAABB(corners, yaw, obs)) return obs;
   }
@@ -87,12 +76,6 @@ function findCollision(x, z, yaw) {
   return null;
 }
 
-/**
- * تحدد موقع السيارة الكامل بالنسبة للبوابة باستخدام أركانها الأربعة:
- * - "inside": السيارة بالكامل داخل الجراج (شمال البوابة بهامش أمان 0.8م)
- * - "outside": السيارة بالكامل خارج الجراج (جنوب البوابة بهامش أمان 0.8م)
- * - "crossing": السيارة تعبر البوابة أو قريبة منها حاليًا
- */
 function getCarGateSide() {
   const corners = getCarCorners(state.car.x, state.car.z, state.car.yaw);
   let minZ = Infinity;
@@ -106,9 +89,6 @@ function getCarGateSide() {
   return "crossing";
 }
 
-// =========================================================================
-// 9. التحقق من نجاح الركن في أي موقف فارغ
-// =========================================================================
 function checkParkingSuccess() {
   if (Math.abs(state.car.speed) > 0.45) {
     return null;
@@ -121,7 +101,6 @@ function checkParkingSuccess() {
     const lateralErr = isHorizontal ? Math.abs(dz) : Math.abs(dx);
     const longErr    = isHorizontal ? Math.abs(dx) : Math.abs(dz);
 
-    // نسمح بالركن وجهًا أو خلفًا (فارق زاوية ±16 درجة)
     const diffForward = Math.abs(shortestAngleDiff(state.car.yaw, bay.heading));
     const diffReverse = Math.abs(shortestAngleDiff(state.car.yaw, bay.heading + Math.PI));
     const angleErr = Math.min(diffForward, diffReverse);
@@ -133,10 +112,6 @@ function checkParkingSuccess() {
   return null;
 }
 
-
-// =========================================================================
-// 10. نظام التحكم: المحرك، البوابة، الركن التلقائي، إعادة الضبط، الإدخال
-// =========================================================================
 function toggleEngine(forceState) {
   const next = typeof forceState === "boolean" ? forceState : !state.engineOn;
   if (next === state.engineOn) return;
@@ -159,7 +134,6 @@ function toggleEngine(forceState) {
 
 function toggleGate(forceState) {
   state.gateOpen = typeof forceState === "boolean" ? forceState : !state.gateOpen;
-  // حفظ الجهة التي فُتحت منها البوابة حتى تُغلق تلقائيًا بعد عبور السيارة بالكامل
   state.gateOpenedFromSide = state.gateOpen ? getCarGateSide() : null;
   soundEngine.playGateSound(state.gateOpen);
   syncHUDButtons();
@@ -188,7 +162,6 @@ function cycleCameraMode() {
   showToast(`Camera: ${next.toUpperCase()}`, "info", 1300);
 }
 
-// أطوار الزوم الثلاثة (قريب / متوسط / بعيد) وتعمل على جميع أوضاع الكاميرا
 const ZOOM_PRESETS = [
   { label: "Close",  chaseDist: 5.5,  chaseHeight: 2.3,  orbitDist: 12.0, topHeight: 20.0 },
   { label: "Medium", chaseDist: 7.4,  chaseHeight: 3.15, orbitDist: 19.5, topHeight: 29.0 },
@@ -204,7 +177,7 @@ function cycleCameraZoom() {
 
 function resetCamera() {
   state.cam.mode = "orbit";
-  state.cam.zoomLevel = 1; // العودة تلقائيًا إلى الزوم المتوسط
+  state.cam.zoomLevel = 1;
   state.cam.targetYaw = 0.42;
   state.cam.targetPitch = 0.48;
   state.cam.targetDistance = ZOOM_PRESETS[1].orbitDist;
@@ -224,7 +197,6 @@ function stopAutoPark(silent = false) {
   }
 }
 
-/** تفحص المسافة الخالية أمام أو خلف السيارة على قوس دائري وفق نموذج الدراجة قبل التحرك. */
 function probeArcClearance(x, z, yaw, steer, dir, maxDist = 2.8, step = 0.45) {
   let cx = x;
   let cz = z;
@@ -245,7 +217,6 @@ function probeArcClearance(x, z, yaw, steer, dir, maxDist = 2.8, step = 0.45) {
   return { hit: null, clearDist: traveled };
 }
 
-/** تختار أفضل زاوية التفاف للخروج بالرجوع أو للأمام لتوفير أكبر مساحة دوران متاحة. */
 function pickBestEscapeArc(car, dir, desiredSteerSign) {
   const sign = desiredSteerSign >= 0 ? 1 : -1;
   const candidates = [
@@ -259,7 +230,6 @@ function pickBestEscapeArc(car, dir, desiredSteerSign) {
   let bestDist = -1;
   for (const s of candidates) {
     const res = probeArcClearance(car.x, car.z, car.yaw, s, dir, 4.2, 0.45);
-    // أفضلية طفيفة للاتجاه المرغوب عند تساوي المسافة
     const score = res.clearDist + (Math.sign(s) === sign ? 0.08 : 0);
     if (score > bestDist) {
       bestDist = score;
@@ -269,18 +239,10 @@ function pickBestEscapeArc(car, dir, desiredSteerSign) {
   return { steer: bestSteer, clearDist: bestDist };
 }
 
-/**
- * تبني مسار ركن ذكي ثنائي الغيار (رجوع للخلف R + قيادة للأمام D):
- * - إذا كانت السيارة خارج الجراج أو على الشارع الممتد: تدخل عبر البوابة في مسار أمامي D.
- * - إذا كانت داخل موقف أو وسط الساحة: ترجع بظهرها أولًا (R) إلى محور الساحة الجنوبي
- *   المفتوح (z ≈ 7.6) لتنتهي ومقدمتها متجهة شمالًا، ثم تتبع المسار الأمامي المضمون
- *   AUTOPARK_PATHS نحو الموقف الجديد بدون أي تصادم أو دوران زائد.
- */
 function buildAutoParkWaypoints(bayId) {
   const car = state.car;
   const waypoints = [];
 
-  // 1) الدخول من خارج الجراج أو من الشارع الرئيسي الممتد عبر البوابة (غيار أمامي D)
   if (car.z > LOT.gateZ - 2.0) {
     if (car.z > 21.5 && Math.abs(car.x) > 5.5) {
       if (Math.abs(car.x) > 22.0) {
@@ -302,7 +264,6 @@ function buildAutoParkWaypoints(bayId) {
     return waypoints;
   }
 
-  // 2) السيارة داخل الجراج: الرجوع بظهرها (R) لمحور الساحة الجنوبي المفتوح
   const targetBay = BAY_MAP[bayId];
   const hubX = targetBay.x > 0 ? -1.6 : 1.6;
 
@@ -319,7 +280,6 @@ function buildAutoParkWaypoints(bayId) {
     waypoints.push({ x: hubX, z: 7.6, gear: "R" });
   }
 
-  // 3) بعد التموضع الآمن بالخلف، نتبع نفس المسار الأمامي المجرّب والمضمون نحو الموقف المستهدف
   for (const pt of AUTOPARK_PATHS[bayId]) {
     waypoints.push({ x: pt.x, z: pt.z, gear: "D" });
   }
@@ -336,7 +296,6 @@ function startAutoPark(bayId = state.targetBayId) {
   }
 
   state.targetBayId = bayId;
-  // فتح البوابة تلقائيًا فقط إذا كانت السيارة خارج الجراج أو قريبة من المدخل
   if (state.car.z > LOT.gateZ - 2.0) {
     state.gateOpen = true;
     state.gateOpenedFromSide = getCarGateSide();
@@ -355,7 +314,6 @@ function startAutoPark(bayId = state.targetBayId) {
   state.autoPark.shifting = false;
   state.autoPark.recovery = { active: false, dir: -1, steer: 0, timer: 0, moved: 0, attempts: 0 };
 
-  // فحص استباقي: لو كانت السيارة متوقفة مباشرةً أمام عائق وأول خطوة للأمام، ترجع للخلف تلقائيًا لتوفير مساحة دوران!
   if (!startsInReverse && waypoints.length > 0) {
     const fwdProbe = probeArcClearance(state.car.x, state.car.z, state.car.yaw, 0, 1, 2.3, 0.4);
     const revProbe = probeArcClearance(state.car.x, state.car.z, state.car.yaw, 0, -1, 1.8, 0.4);
@@ -411,21 +369,15 @@ function resetScale() {
   ui.valWheels.textContent = "1.00x";
 }
 
-// =========================================================================
-// 11. تحديث الفيزياء والركن التلقائي وحركة البوابة والكاميرا
-// =========================================================================
 function updateSimulation(dt) {
   state.elapsed += dt;
 
-  // 1) تحريك ذراع البوابة بسلاسة حول محور Z
   const targetGateAngle = state.gateOpen ? 1.48 : 0.0;
   state.gateAngle = lerp(state.gateAngle, targetGateAngle, clamp(dt * 4.5, 0, 1));
 
-  // 2) انتقال سلس لإضاءة النهار/الليل
   const targetNight = state.nightMode ? 1.0 : 0.0;
   state.nightFactor = lerp(state.nightFactor, targetNight, clamp(dt * 3.2, 0, 1));
 
-  // 3) تقليل مؤقت تنبيه التصادم
   if (state.collisionTimer > 0) {
     state.collisionTimer = Math.max(0, state.collisionTimer - dt);
   }
@@ -436,11 +388,9 @@ function updateSimulation(dt) {
   let brakeHeld = false;
 
   if (state.autoPark.active) {
-    // منطق القيادة الذاتية ثنائي الغيار (Pure-Pursuit للأمام D وللخلف R) + استعادة ذكية أمام العوائق
     const bay = BAY_MAP[state.autoPark.bayId];
     const rec = state.autoPark.recovery;
 
-    // أ) وضع الاستعادة التلقائية (3-Point Turn): الرجوع أو التقدم قليلًا لإفساح مجال للدوران وتفادي العائق
     if (rec && rec.active) {
       const needsRecPause = (rec.dir < 0 && car.speed > 0.15) || (rec.dir > 0 && car.speed < -0.15);
       if (needsRecPause) {
@@ -464,7 +414,6 @@ function updateSimulation(dt) {
         const hit = findCollision(nextX, nextZ, nextYaw);
 
         if ((hit && !(hit.isGate && state.gateOpen)) || (escProbe.hit && escProbe.clearDist < 0.75 && rec.moved >= 0.45)) {
-          // اكتملت مساحة التراجع الآمنة أو وصلنا لحافة العائق المقابل → نعيد حساب المسار نحو الموقف
           car.speed = 0;
           rec.active = false;
           state.autoPark.waypoints = buildAutoParkWaypoints(bay.id);
@@ -492,17 +441,14 @@ function updateSimulation(dt) {
       const isFinalWp = state.autoPark.wpIndex === state.autoPark.waypoints.length - 1;
       const desiredTravelAngle = Math.atan2(-dx, -dz);
       const reachRadius = isReverse ? 1.15 : 1.55;
-      // حماية ضد الدوران المتكرر حول نقطة وسيطة قريبة جدًا من جانب السيارة
       const passedMidWp =
         !isFinalWp &&
         !isReverse &&
         dist < 4.8 &&
         Math.abs(shortestAngleDiff(car.yaw, desiredTravelAngle)) > 1.25;
 
-      // الانتظار قليلًا أمام البوابة حتى تفتح بدرجة آمنة
       const waitingForGate = car.z > LOT.gateZ + 0.5 && car.z < LOT.gateZ + 4.2 && state.gateAngle < 1.0;
 
-      // وقفة فرملة ناعمة عند التبديل بين غيار الرجوع (R) وغيار القيادة (D)
       const needsShiftPause = (isReverse && car.speed > 0.15) || (!isReverse && car.speed < -0.15);
 
       if (waitingForGate) {
@@ -520,7 +466,6 @@ function updateSimulation(dt) {
         state.autoPark.shifting = false;
         state.autoPark.wpIndex += 1;
       } else if (isFinalWp && dist < 0.24) {
-        // الوصول النهائي وتثبيت السيارة بدقة داخل الموقف
         car.x = lerp(car.x, bay.x, 0.65);
         car.z = lerp(car.z, bay.z, 0.65);
         car.yaw = bay.heading;
@@ -566,7 +511,6 @@ function updateSimulation(dt) {
           car.reversing = false;
         }
 
-        // تحديث الموضع والاتجاه (نموذج الدراجة Bicycle Model) مع استشعار استباقي للعوائق!
         const nextYaw = car.yaw + (car.speed / CAR_SPECS.wheelbase) * Math.tan(car.steerAngle) * dt;
         const nextX = car.x - Math.sin(nextYaw) * car.speed * dt;
         const nextZ = car.z - Math.cos(nextYaw) * car.speed * dt;
@@ -580,7 +524,6 @@ function updateSimulation(dt) {
 
         if (blockedHit) {
           if (rec && rec.attempts < 7) {
-            // تفعيل مناورة الاستعادة التلقائية: رجوع للخلف (أو تقدم لو كانت راجعة) لإفساح مجال دوران
             const escapeDir = isReverse ? 1 : -1;
             const angleToWp = shortestAngleDiff(car.yaw, desiredTravelAngle);
             const escapeSteerSign = isReverse ? (angleToWp >= 0 ? 1 : -1) : (angleToWp >= 0 ? -1 : 1);
@@ -613,7 +556,6 @@ function updateSimulation(dt) {
       }
     }
   } else {
-    // قيادة يدوية كاملة بواسطة الدركسيون والدواسات وناقل الحركة (D/R) أو لوحة المفاتيح
     const wantsThrottle = state.input.forward || state.input.backward || state.input.gas;
     if (state.engineOn) {
       if (state.input.forward) {
@@ -640,11 +582,9 @@ function updateSimulation(dt) {
     }
     brakeHeld = state.input.brake;
 
-    // تنعيم زاوية التفاف العجلات الأمامية
     const targetSteer = steerInput * CAR_SPECS.maxSteer;
     car.steerAngle = lerp(car.steerAngle, targetSteer, clamp(dt * (steerInput !== 0 ? 8.5 : 7.0), 0, 1));
 
-    // تسارع، كبح، واحتكاك طبيعي
     const prevSpeed = car.speed;
     if (brakeHeld) {
       if (Math.abs(car.speed) < 0.25) car.speed = 0;
@@ -655,7 +595,6 @@ function updateSimulation(dt) {
     } else if (throttle < 0) {
       car.speed = clamp(car.speed - (car.speed > 0 ? 13.0 : 4.8) * dt, CAR_SPECS.maxReverse, CAR_SPECS.maxSpeed);
     } else {
-      // احتكاك طبيعي يُبطئ السيارة تدريجيًا عند رفع القدم عن البنزين
       const drag = 4.2 * dt;
       if (Math.abs(car.speed) <= drag) car.speed = 0;
       else car.speed -= Math.sign(car.speed) * drag;
@@ -664,7 +603,6 @@ function updateSimulation(dt) {
     car.braking = brakeHeld || (throttle < 0 && prevSpeed > 0.2) || (throttle > 0 && prevSpeed < -0.2);
     car.reversing = car.speed < -0.15;
 
-    // ميلان خفيف واقعي للهيكل عند التسارع والفرامل والمنعطفات
     const accel = (car.speed - prevSpeed) / Math.max(dt, 0.001);
     car.pitch = lerp(car.pitch, clamp(accel * 0.0065, -0.04, 0.04), clamp(dt * 8, 0, 1));
     car.roll  = lerp(car.roll, clamp(-car.speed * car.steerAngle * 0.009, -0.045, 0.045), clamp(dt * 8, 0, 1));
@@ -677,7 +615,6 @@ function updateSimulation(dt) {
 
       const hit = findCollision(nextX, nextZ, nextYaw);
       if (hit) {
-        // رد فعل بسيط عند التصادم ومنع اختراق الجدار أو السيارات
         soundEngine.playCollision(clamp(Math.abs(car.speed) / 5.5, 0.4, 1.0));
         car.speed = -car.speed * 0.12;
         if (Math.abs(car.speed) < 0.2) car.speed = 0;
@@ -704,7 +641,6 @@ function updateSimulation(dt) {
       }
     }
 
-    // فحص نجاح الركن في أحد المواقف الفارغة
     const parkedIn = checkParkingSuccess();
     state.parkedBayId = parkedIn;
     if (parkedIn && !state.wasParked) {
@@ -716,7 +652,6 @@ function updateSimulation(dt) {
     }
   }
 
-  // 3.35) محاكاة الـ RPM ونقلات السرعة الأوتوماتيكية (D1 → D5) مع صوت الموتور
   if (car.shiftCutTimer > 0) car.shiftCutTimer = Math.max(0, car.shiftCutTimer - dt);
   if (car.shiftCooldown > 0) car.shiftCooldown = Math.max(0, car.shiftCooldown - dt);
   if (car.engineStarterTimer > 0) car.engineStarterTimer = Math.max(0, car.engineStarterTimer - dt);
@@ -740,7 +675,6 @@ function updateSimulation(dt) {
       const rpmLerp = car.shiftCutTimer > 0 ? 5.0 : 7.5;
       car.rpm = lerp(car.rpm, clamp(targetRpm, 900, 7100), clamp(dt * rpmLerp, 0, 1));
 
-      // نقلة للأعلى تدريجيًا وبطء واقعي (Upshift) عند ارتفاع الـ RPM
       if (car.gearNum < 5 && car.shiftCooldown <= 0 && car.rpm >= 6400) {
         car.gearNum += 1;
         car.shiftCooldown = 1.15;
@@ -748,7 +682,6 @@ function updateSimulation(dt) {
         car.rpm = 3400;
         soundEngine.playShiftPop();
       }
-      // نقلة للأسفل تدريجيًا (Downshift) عند انخفاض السرعة
       else if (car.gearNum > 1 && car.shiftCooldown <= 0 && absSpd < GEAR_MAX_SPEEDS[car.gearNum - 1] * 0.72) {
         car.gearNum -= 1;
         car.shiftCooldown = 0.85;
@@ -757,10 +690,8 @@ function updateSimulation(dt) {
     }
   }
 
-  // 3.4) تحديث أصوات المحرك والتسارع والفرامل لحظيًا
   soundEngine.update(car, state.autoPark.active ? (Math.abs(car.speed) > 0.2 ? 0.6 : 0) : throttle, dt, state.engineOn);
 
-  // 3.5) إغلاق البوابة تلقائيًا بمجرد عبور السيارة بالكامل للجهة المقابلة (دخولًا أو خروجًا)
   if (state.gateOpen) {
     const currentSide = getCarGateSide();
     const finishedEntering = state.gateOpenedFromSide === "outside" && currentSide === "inside";
@@ -777,7 +708,6 @@ function updateSimulation(dt) {
     }
   }
 
-  // 4) تحديث موضع الكاميرا حسب الوضع المختار (Orbit / Chase / Top)
   updateCamera(dt);
   updateTelemetryHUD();
 }
@@ -793,7 +723,6 @@ function updateCamera(dt) {
   const zoomPreset = ZOOM_PRESETS[cam.zoomLevel] || ZOOM_PRESETS[1];
 
   if (cam.mode === "chase") {
-    // كاميرا خلفية قريبة تتأثر بطور الزوم المختار (Close / Medium / Far)
     const dist = zoomPreset.chaseDist;
     const height = zoomPreset.chaseHeight;
     desiredEye = [
@@ -807,11 +736,9 @@ function updateCamera(dt) {
       car.z - Math.cos(car.yaw) * 3.0,
     ];
   } else if (cam.mode === "top") {
-    // كاميرا علوية لمساعدة الركن تتأثر بارتفاع طور الزوم المختار
     desiredTarget = [car.x * 0.45, 0.0, car.z * 0.45 + 1.0];
     desiredEye = [desiredTarget[0], zoomPreset.topHeight, desiredTarget[2] + 3.2];
   } else {
-    // كاميرا مدارية حرة حول السيارة
     cam.yaw = lerp(cam.yaw, cam.targetYaw, clamp(dt * 8.5, 0, 1));
     cam.pitch = lerp(cam.pitch, cam.targetPitch, clamp(dt * 8.5, 0, 1));
     cam.distance = lerp(cam.distance, cam.targetDistance, clamp(dt * 8.5, 0, 1));

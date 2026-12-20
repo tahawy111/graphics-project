@@ -1,21 +1,16 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <!-- ترميز الصفحة وإعدادات العرض المتجاوب (منع التكبير العشوائي على الموبايل ودعم حواف الشاشات الحديثة) -->
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>3D Car Parking Simulation — WebGL</title>
-  <!-- ملف التنسيقات الرئيسي -->
   <link rel="stylesheet" href="style.css?v=7" />
 </head>
 <body>
-  <!-- لوحة الرسم الخاصة بـ WebGL التي يُرسم عليها السماء والموقف والسيارات الواقعية والبوابة ثلاثية الأبعاد -->
   <canvas id="gl-canvas" aria-label="3D Car Parking Simulation Canvas"></canvas>
 
-  <!-- طبقة واجهة المستخدم (HUD) العائمة فوق الـ Canvas -->
   <div id="ui-overlay" class="ui-overlay">
 
-    <!-- الشريط العلوي: شارات الحالة على اليسار وأزرار الكاميرا والإعدادات على اليمين -->
     <header class="top-bar">
       <div class="top-left-chips ui-hideable">
         <div class="glass-chip brand-chip">
@@ -120,10 +115,8 @@
       </div>
     </header>
 
-    <!-- إشعار مؤقت (Toast) أعلى المنتصف -->
     <div id="hud-toast" class="hud-toast" role="status" aria-live="polite"></div>
 
-    <!-- لوحة جانبية قابلة للطي لاختيار موديل السيارة (حديث/كلاسيك) ومصفوفة التحجيم -->
     <aside class="scale-panel-wrap ui-hideable" id="scale-panel-wrap">
       <div class="left-tools-row">
         <button type="button" class="scale-toggle-pill" id="btn-car-toggle" aria-expanded="false" aria-controls="car-panel-body">
@@ -149,7 +142,6 @@
         </button>
       </div>
 
-      <!-- قائمة اختيار السيارة (موديلات حديثة وكلاسيكية) -->
       <div class="car-panel-body" id="car-panel-body">
         <div class="scale-panel-header">
           <span>Choose Car Model</span>
@@ -193,10 +185,6 @@
       </div>
     </aside>
 
-    <!-- ================================================================
-         عناصر قيادة ألعاب الموبايل والتابلت (4 أسهم مريحة وسريعة):
-         1) أسهُم التوجيه (شمال / يمين) أسفل اليسار
-         ================================================================ -->
     <div class="steer-arrows-wrap ui-hideable" role="group" aria-label="Steering Arrows">
       <button type="button" class="drive-arrow-btn" id="btn-steer-left" title="Steer Left (A / ←)" aria-label="Steer Left">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -210,7 +198,6 @@
       </button>
     </div>
 
-    <!-- 2) زر تشغيل/إطفاء المحرك (Power ON/OFF) + أسهُم القيادة (قدام / وراء) أسفل اليمين -->
     <div class="drive-arrows-wrap ui-hideable" role="group" aria-label="Engine Power and Drive Arrows">
       <button type="button" class="engine-power-btn ui-hideable" id="btn-engine-power" title="Engine Start / Stop (E)" aria-label="Engine Start or Stop">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -230,7 +217,6 @@
       </button>
     </div>
 
-    <!-- شريط التحكم السفلي المركزي: البوابة، المصابيح، اختيار الموقف المستهدف، الركن التلقائي، إعادة الضبط -->
     <nav class="control-dock ui-hideable" id="control-dock" aria-label="Parking Controls">
       <div class="dock-groups">
         <div class="ctrl-group">
@@ -273,7 +259,6 @@
       </div>
     </nav>
 
-    <!-- نافذة اختصارات لوحة المفاتيح والماوس واللمس -->
     <div id="shortcuts-modal" class="shortcuts-modal" hidden>
       <div class="shortcuts-card" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
         <div class="shortcuts-header">
@@ -297,9 +282,7 @@
     </div>
   </div>
 
-  <!-- حزمة الأصوات الواقعية المسجلة (Base64) لتعمل مباشرة عبر file:// بدون سيرفر -->
   <script src="sounds/audio-bundle.js"></script>
-  <!-- ملفات الجافاسكريبت المقسّمة بالترتيب للمحاكاة والرسم بـ WebGL (تعمل على GitHub Pages و file:// بدون سيرفر) -->
   <script defer src="js/01-webgl-math.js?v=20"></script>
   <script defer src="js/02-shaders.js?v=20"></script>
   <script defer src="js/03-geometry-textures.js?v=20"></script>

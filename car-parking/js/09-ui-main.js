@@ -1,8 +1,5 @@
 "use strict";
 
-// =========================================================================
-// 7. مراجع عناصر واجهة المستخدم (HUD DOM References)
-// =========================================================================
 const ui = {
   overlay: document.getElementById("ui-overlay"),
   statusChip: document.getElementById("parking-status-chip"),
@@ -68,32 +65,26 @@ function showToast(message, tone = "info", duration = 2600) {
 }
 
 function syncHUDButtons() {
-  // زر البوابة
   ui.btnGateToggle.classList.toggle("is-open", state.gateOpen);
   ui.gateDot.className = `chip-dot ${state.gateOpen ? "dot-open" : "dot-closed"}`;
   ui.btnGateText.textContent = state.gateOpen ? "Close Gate" : "Open Gate";
 
-  // زر المصابيح
   ui.btnLightsToggle.classList.toggle("is-on", state.lightsOn);
   ui.lightsDot.className = `chip-dot ${state.lightsOn ? "dot-light" : "dot-off"}`;
   ui.btnLightsText.textContent = state.lightsOn ? "Lights: ON" : "Lights: OFF";
 
-  // زر الركن التلقائي
   ui.btnAutoPark.classList.toggle("is-active", state.autoPark.active);
   ui.autoParkIcon.textContent = state.autoPark.active ? "■" : "▶";
   ui.btnAutoParkText.textContent = state.autoPark.active ? "Stop Park" : "Auto-Park";
 
-  // أزرار المواقف المستهدفة
   for (const btn of ui.bayBtns) {
     btn.classList.toggle("active", btn.dataset.bay === state.targetBayId);
   }
 
-  // أزرار الكاميرا
   for (const btn of ui.camBtns) {
     btn.classList.toggle("active", btn.dataset.cam === state.cam.mode);
   }
 
-  // الوضع الليلي
   document.body.classList.toggle("night-mode", state.nightMode);
 }
 
@@ -127,7 +118,6 @@ function updateTelemetryHUD() {
     ui.gearBadge.className = `gear-badge ${gearCls}`;
   }
 
-  // حساب عدد المواقف الفارغة (يتغير فور نجاح ركن سيارة اللاعب!)
   const freeCount = VACANT_BAYS.length - (state.parkedBayId ? 1 : 0);
   const spotsText = `${freeCount} / ${PARKING_BAYS.length} Free`;
   if (spotsText !== lastHud.spots) {
@@ -135,7 +125,6 @@ function updateTelemetryHUD() {
     ui.spotsLabel.textContent = spotsText;
   }
 
-  // شارة الحالة الرئيسية (تحديث الـ DOM عند التغيّر فقط لمنع التقطيع)
   let statusCls = "glass-chip status-chip";
   let statusText = "Ready";
   if (state.collisionTimer > 0) {
@@ -170,10 +159,6 @@ function updateTelemetryHUD() {
   }
 }
 
-
-// =========================================================================
-// 13. ربط أحداث لوحة المفاتيح والماوس واللمس وأزرار الواجهة
-// =========================================================================
 function setDriveInput(key, pressed) {
   if (pressed && key !== "brake" && state.autoPark.active) {
     stopAutoPark(false);
@@ -232,7 +217,6 @@ window.addEventListener("keyup", (e) => {
   else if (k === " ") setDriveInput("brake", false);
 });
 
-// السحب بالماوس أو اللمس لتدوير الكاميرا المدارية + عجلة الماوس للتكبير
 let dragging = false;
 let lastPointerX = 0;
 let lastPointerY = 0;
@@ -272,9 +256,6 @@ canvas.addEventListener("wheel", (e) => {
   state.cam.targetDistance = clamp(state.cam.targetDistance + e.deltaY * 0.015, 8.0, 38.0);
 }, { passive: false });
 
-// =========================================================================
-// ربط أزرار الأسهم الأربعة (شمال / يمين + قدام / وراء) بدعم اللمس المتعدد (Multi-Touch)
-// =========================================================================
 const bindArrowBtn = (el, key) => {
   if (!el) return;
   const press = (e) => {
@@ -295,7 +276,6 @@ bindArrowBtn(ui.btnSteerRight, "right");
 bindArrowBtn(ui.btnDriveForward, "forward");
 bindArrowBtn(ui.btnDriveBackward, "backward");
 
-// أزرار الكاميرا واختيار الموقف
 for (const btn of ui.camBtns) {
   btn.addEventListener("click", () => setCameraMode(btn.dataset.cam));
 }
@@ -307,7 +287,6 @@ for (const btn of ui.bayBtns) {
   });
 }
 
-// أزرار الشريط السفلي والعلوي
 ui.btnGateToggle.addEventListener("click", () => toggleGate());
 ui.btnLightsToggle.addEventListener("click", toggleLights);
 ui.btnAutoPark.addEventListener("click", () => {
@@ -319,7 +298,6 @@ if (ui.btnEnginePower) ui.btnEnginePower.addEventListener("click", () => toggleE
 if (ui.btnSound) ui.btnSound.addEventListener("click", () => soundEngine.toggleMute());
 ui.btnDayNight.addEventListener("click", toggleDayNight);
 
-// تفعيل محرك الصوت تلقائيًا مع أول تفاعل من المستخدم (متطلب المتصفحات)
 const unlockAudioOnce = () => soundEngine.unlock();
 window.addEventListener("pointerdown", unlockAudioOnce, { passive: true });
 window.addEventListener("keydown", unlockAudioOnce, { passive: true });
@@ -327,14 +305,12 @@ window.addEventListener("click", unlockAudioOnce, { passive: true });
 ui.btnResetCamera.addEventListener("click", cycleCameraZoom);
 ui.btnToggleUI.addEventListener("click", () => ui.overlay.classList.toggle("ui-hidden"));
 
-// نافذة الاختصارات
 ui.btnShortcuts.addEventListener("click", () => { ui.shortcutsModal.hidden = false; });
 ui.btnCloseShortcuts.addEventListener("click", () => { ui.shortcutsModal.hidden = true; });
 ui.shortcutsModal.addEventListener("click", (e) => {
   if (e.target === ui.shortcutsModal) ui.shortcutsModal.hidden = true;
 });
 
-// ملء الشاشة
 function toggleFullscreen() {
   if (!document.fullscreenElement) {
     document.documentElement.requestFullscreen?.().catch(() => {});
@@ -347,7 +323,6 @@ document.addEventListener("fullscreenchange", () => {
   ui.btnFullscreen.classList.toggle("is-fullscreen", Boolean(document.fullscreenElement));
 });
 
-// لوحة اختيار موديل السيارة (حديثة وكلاسيكية)
 if (ui.btnCarToggle && ui.carPanelBody) {
   ui.btnCarToggle.addEventListener("click", () => {
     const isOpen = ui.carPanelBody.classList.toggle("open");
@@ -375,7 +350,6 @@ for (const btn of ui.carModelBtns) {
   });
 }
 
-// لوحة منزلقات التحجيم (Scaling Matrix)
 ui.btnScaleToggle.addEventListener("click", () => {
   const isOpen = ui.scalePanelBody.classList.toggle("open");
   ui.btnScaleToggle.setAttribute("aria-expanded", String(isOpen));
@@ -397,9 +371,6 @@ bindScaleSlider(ui.sliderWhole, ui.valWhole, "whole");
 bindScaleSlider(ui.sliderBody, ui.valBody, "body");
 bindScaleSlider(ui.sliderWheels, ui.valWheels, "wheels");
 
-// =========================================================================
-// 14. حلقة التحديث والرسم الرئيسية (Animation Loop)
-// =========================================================================
 let lastTime = performance.now();
 function frame(now) {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
@@ -409,7 +380,6 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-// ضبط الحالة الأولية، تحميل مجسمات السيارات الواقعية، وتشغيل الحلقة
 syncHUDButtons();
 updateTelemetryHUD();
 preloadCarModels();

@@ -1,9 +1,5 @@
 "use strict";
 
-// =========================================================================
-// 1. تهيئة سياق الرسم WebGL
-// =========================================================================
-// كشف الأجهزة اللوحية والموبايل (شاشات اللمس) لضبط الدقة والظلال والأداء تلقائيًا
 const isTouchDevice =
   (typeof navigator !== "undefined" && (navigator.maxTouchPoints > 0 || /Android|iPad|iPhone|iPod|Tablet|Mobile/i.test(navigator.userAgent || ""))) ||
   (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
@@ -21,10 +17,8 @@ if (!gl) {
   throw new Error("WebGL is not supported in this browser.");
 }
 
-// تفعيل دعم فهارس UINT32 في WebGL 1.0 لعرض مجسمات السيارات عالية التفاصيل
 const uintExt = gl.getExtension("OES_element_index_uint");
 
-// تفعيل Anisotropic Filtering (إن وُجد) لزيادة وضوح الأسفلت والطرق وعلامات الأرضية من الزوايا المائلة بدون التأثير على الأداء
 const anisoExt =
   gl.getExtension("EXT_texture_filter_anisotropic") ||
   gl.getExtension("WEBKIT_EXT_texture_filter_anisotropic") ||
@@ -33,24 +27,6 @@ const maxAniso = anisoExt
   ? Math.min(4, gl.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1)
   : 1;
 
-// =========================================================================
-// 2. مكتبة رياضيات المصفوفات 4×4 (Column-Major لـ WebGL)
-// =========================================================================
-// شرح مبسّط للمناقشة:
-// - المصفوفة 4×4 هي جدول أرقام (4 صفوف × 4 أعمدة = 16 رقمًا) تُرسل لكرت الشاشة (GPU).
-// - نستخدمها لتطبيق ثلاث تحويلات أساسية على أي مجسم ثلاثي الأبعاد:
-//   1) الإزاحة / التحريك (Translation): تغيير موقع الجسم (x, y, z)
-//   2) الدوران (Rotation): لفّ الجسم حول محور X أو Y أو Z بزاوية بالراديان
-//   3) التكبير والتصغير (Scaling): تغيير أبعاد الجسم (العرض، الارتفاع، العمق)
-// - نستخدم التحويلات الهرمية (Hierarchical Transforms):
-//   السيارة هي الأب (Parent) -> مصفوفتها تحدد مكانها ودورانها في الموقف.
-//   العجلات والهيكل هم الأبناء (Children) -> مصفوفة كل عجلة تُضرب في مصفوفة السيارة،
-//   فإذا تحركت السيارة أو لفّت، تتحرك العجلات تلقائيًا معها، وتدور أيضًا حول محورها!
-// - WebGL يقرأ المصفوفة بترتيب الأعمدة (Column-Major):
-//   العمود 0: [0..3]  | العمود 1: [4..7]
-//   العمود 2: [8..11] | العمود 3 (الإزاحة X, Y, Z): [12, 13, 14, 15]
-
-/** تنشئ مصفوفة الوحدة (Identity Matrix): بدون أي تحويل. */
 function mat4Identity(out = new Float32Array(16)) {
   out.fill(0);
   out[0] = 1;
@@ -60,12 +36,10 @@ function mat4Identity(out = new Float32Array(16)) {
   return out;
 }
 
-/** تُنشئ نسخة مستقلة من مصفوفة 4×4. */
 function mat4Clone(m) {
   return new Float32Array(m);
 }
 
-/** تضرب مصفوفتين 4×4 (a × b) لدمج أكثر من تحويل في مصفوفة واحدة. */
 function mat4Multiply(a, b, out = new Float32Array(16)) {
   const a00 = a[0],  a01 = a[1],  a02 = a[2],  a03 = a[3];
   const a10 = a[4],  a11 = a[5],  a12 = a[6],  a13 = a[7];
@@ -85,7 +59,6 @@ function mat4Multiply(a, b, out = new Float32Array(16)) {
   return out;
 }
 
-/** مصفوفة الإزاحة (Translation): تحريك الجسم بمقدار (x, y, z). */
 function mat4Translate(m, x, y, z) {
   const t = mat4Identity();
   t[12] = x;
@@ -94,7 +67,6 @@ function mat4Translate(m, x, y, z) {
   return mat4Multiply(m, t);
 }
 
-/** مصفوفة التحجيم (Scale): تغيير حجم الجسم على المحاور الثلاثة. */
 function mat4Scale(m, x, y, z) {
   const s = mat4Identity();
   s[0] = x;
@@ -103,7 +75,6 @@ function mat4Scale(m, x, y, z) {
   return mat4Multiply(m, s);
 }
 
-/** دوران حول محور X (مثل دوران عجلات السيارة للأمام والخلف). */
 function mat4RotateX(m, rad) {
   const c = Math.cos(rad);
   const s = Math.sin(rad);
@@ -113,7 +84,6 @@ function mat4RotateX(m, rad) {
   return mat4Multiply(m, r);
 }
 
-/** دوران حول محور Y (مثل اتجاه السيارة يمينًا/يسارًا وتوجيه العجلات الأمامية). */
 function mat4RotateY(m, rad) {
   const c = Math.cos(rad);
   const s = Math.sin(rad);
@@ -123,7 +93,6 @@ function mat4RotateY(m, rad) {
   return mat4Multiply(m, r);
 }
 
-/** دوران حول محور Z (مثل فتح وإغلاق ذراع بوابة الجراج). */
 function mat4RotateZ(m, rad) {
   const c = Math.cos(rad);
   const s = Math.sin(rad);
@@ -133,7 +102,6 @@ function mat4RotateZ(m, rad) {
   return mat4Multiply(m, r);
 }
 
-/** مصفوفة إسقاط الظل المسطّح (Planar Shadow Projection Matrix) على المستوى y = planeY باتجاه الشمس. */
 function mat4ShadowPlane(lx, ly, lz, planeY = 0.017) {
   const k = 1.0 / ly;
   const out = new Float32Array(16);
@@ -147,7 +115,6 @@ function mat4ShadowPlane(lx, ly, lz, planeY = 0.017) {
   return out;
 }
 
-/** تنشئ مصفوفة دوران 4×4 من Quaternion [x, y, z, w] (يُستخدم في عقد ملفات GLB). */
 function mat4FromQuat(q) {
   const x = q[0], y = q[1], z = q[2], w = q[3];
   const x2 = x + x, y2 = y + y, z2 = z + z;
@@ -161,7 +128,6 @@ function mat4FromQuat(q) {
   return out;
 }
 
-/** مصفوفة الإسقاط المنظوري (Perspective Projection): تجعل الأجسام البعيدة أصغر. */
 function mat4Perspective(fovyRad, aspect, near, far) {
   const f = 1.0 / Math.tan(fovyRad / 2);
   const nf = 1 / (near - far);
@@ -174,7 +140,6 @@ function mat4Perspective(fovyRad, aspect, near, far) {
   return out;
 }
 
-/** مصفوفة الكاميرا (LookAt View Matrix): تضع الكاميرا عند eye وتوجّهها نحو target. */
 function mat4LookAt(eye, target, up) {
   let zx = eye[0] - target[0];
   let zy = eye[1] - target[1];
@@ -200,7 +165,6 @@ function mat4LookAt(eye, target, up) {
   return out;
 }
 
-// دوال مساعدة للزوايا والحدود
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
@@ -209,7 +173,6 @@ function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-/** تُرجع أقصر فرق زاوي في النطاق [-PI, +PI] لضمان دوران سلس بلا لفّة عكسية. */
 function shortestAngleDiff(current, target) {
   let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
   if (diff < -Math.PI) diff += Math.PI * 2;

@@ -1,8 +1,5 @@
 "use strict";
 
-// =========================================================================
-// 9.5 محرك الصوت الواقعي (تسجيل المستخدم الحقيقي بدون أي دمج أو تداخل بين صوتين)
-// =========================================================================
 const soundEngine = (() => {
   const AudioCtx = typeof window !== "undefined" ? (window.AudioContext || window.webkitAudioContext) : null;
   let ctx = null;
@@ -78,7 +75,6 @@ const soundEngine = (() => {
         masterGain.gain.value = muted ? 0 : 0.65;
         masterGain.connect(ctx.destination);
 
-        // قناة واحدة نظيفة لصوت موتور السيارة المسجّل (بدون خلط صوتين)
         engineFilter = ctx.createBiquadFilter();
         engineFilter.type = "lowpass";
         engineFilter.frequency.value = 1400;
@@ -89,7 +85,6 @@ const soundEngine = (() => {
         engineFilter.connect(engineMasterGain);
         engineMasterGain.connect(masterGain);
 
-        // قناة صوت احتكاك الكوتش بالأسفلت عند الفرملة
         skidGain = ctx.createGain();
         skidGain.gain.value = 0.0;
         skidGain.connect(masterGain);
@@ -143,7 +138,6 @@ const soundEngine = (() => {
       return;
     }
 
-    // انتظار انتهاء صوت التدوير (Ignition) قبل دخول صوت الدوران المستمر بدون تداخل
     if (now < ignitionHoldUntil) {
       engineMasterGain.gain.setTargetAtTime(0.0, now, 0.06);
       return;
@@ -155,14 +149,12 @@ const soundEngine = (() => {
     const shiftDip = inShift ? 0.55 : 1.0;
     const rateSmooth = inShift ? 0.14 : 0.08;
 
-    // تعديل سرعة وتصفية صوت الموتور الواحد بسلاسة حسب الـ RPM والنقلة الحالية
     if (engineIdleSrc) {
       engineIdleSrc.playbackRate.setTargetAtTime(0.95 + rpmNorm * 0.90, now, rateSmooth);
     }
     engineFilter.frequency.setTargetAtTime(1200 + rpmNorm * 4000, now, 0.08);
     engineMasterGain.gain.setTargetAtTime((0.55 + rpmNorm * 0.30 + (isAccel ? 0.08 : 0)) * shiftDip, now, 0.07);
 
-    // صوت احتكاك الكوتش بالأسفلت الحقيقي عند الفرملة القوية
     const brakingHard = car.braking && absSpeed > 1.2;
     if (brakingHard) {
       const skidVol = clamp((absSpeed - 1.0) / 8.5, 0.12, 0.48);
@@ -201,7 +193,6 @@ const soundEngine = (() => {
   }
 
   function playShiftPop() {
-    // النقلة تتم بسلاسة عبر خفض صوت الموتور والـ RPM مؤقتًا بدون أي نغمة اصطناعية مزعجة
     if (!initialized || !ctx || muted || ctx.state !== "running" || !engineFilter) return;
     const now = ctx.currentTime;
     engineFilter.frequency.setTargetAtTime(420, now, 0.06);
