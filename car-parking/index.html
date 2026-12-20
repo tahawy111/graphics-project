@@ -29,7 +29,7 @@
         </div>
 
         <div class="glass-chip telemetry-chip" title="Current Gear & Speed">
-          <span class="gear-badge gear-p" id="gear-badge">P</span>
+          <span class="gear-badge gear-off" id="gear-badge">OFF</span>
           <span id="speed-label">0 km/h</span>
         </div>
 
@@ -256,7 +256,7 @@
     </div>
 
     <!-- 1.5) زر تشغيل وإطفاء المحرك الدائري (Power ON / OFF) أعلى الفتيس -->
-    <button type="button" class="engine-power-btn is-on ui-hideable" id="btn-engine-power" title="Engine Start / Stop (E)" aria-label="Engine Start or Stop">
+    <button type="button" class="engine-power-btn ui-hideable" id="btn-engine-power" title="Engine Start / Stop (E)" aria-label="Engine Start or Stop">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M18.36 6.64a9 9 0 1 1-12.73 0"></path>
         <line x1="12" y1="2" x2="12" y2="12"></line>
@@ -387,6 +387,6 @@
   <!-- حزمة الأصوات الواقعية المسجلة (Base64) لتعمل مباشرة عبر file:// بدون سيرفر -->
   <script src="sounds/audio-bundle.js"></script>
   <!-- ملف الجافاسكريبت الرئيسي للمحاكاة والرسم بـ WebGL (يُحمّل المجسمات ثلاثية الأبعاد بدون تعطيل الصفحة) -->
-  <script src="script.js?v=12"></script>
+  <script src="script.js?v=13"></script>
 </body>
 </html>

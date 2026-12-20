@@ -1524,8 +1524,8 @@
   const GEAR_ACCEL      = [0, 3.6, 3.0,  2.5,  2.0,  1.6];
 
   const state = {
-    // حالة سيارة اللاعب (تبدأ أمام بوابة الجراج باتجاه الشمال والمحرك يعمل)
-    engineOn: true,
+    // حالة سيارة اللاعب (تبدأ متوقفة والمحرك مطفأ OFF حتى يقوم اللاعب بتشغيلها)
+    engineOn: false,
     car: {
       x: 0.0,
       z: 15.8,
@@ -1538,7 +1538,7 @@
       pitch: 0.0,
       roll: 0.0,
       gearNum: 1,
-      rpm: 850,
+      rpm: 0,
       shiftCutTimer: 0.0,
       shiftCooldown: 0.0,
       engineStarterTimer: 0.0,
@@ -1897,7 +1897,7 @@
   }
 
   // =========================================================================
-  // 9.5 محرك الصوت الواقعي (تسجيلات سيارات حقيقية مدمجة Base64 + Web Audio API)
+  // 9.5 محرك الصوت الواقعي (تسجيل المستخدم الحقيقي بدون أي دمج أو تداخل بين صوتين)
   // =========================================================================
   const soundEngine = (() => {
     const AudioCtx = typeof window !== "undefined" ? (window.AudioContext || window.webkitAudioContext) : null;
@@ -1905,11 +1905,8 @@
     let masterGain = null;
     let engineFilter = null;
     let engineMasterGain = null;
-    let idleGain = null;
-    let loopGain = null;
     let skidGain = null;
     let engineIdleSrc = null;
-    let engineLoopSrc = null;
     let tireSkidSrc = null;
     let buffers = {};
     let decoded = false;
@@ -1918,7 +1915,8 @@
     let initialized = false;
     let lastCollisionAt = 0;
     let lastBrakeScreechAt = 0;
-    let engineStopping = false;
+    let ignitionHoldUntil = 0;
+    let pendingStart = false;
 
     function startLoops() {
       if (!ctx || !decoded) return;
@@ -1926,17 +1924,9 @@
         engineIdleSrc = ctx.createBufferSource();
         engineIdleSrc.buffer = buffers.engineIdle;
         engineIdleSrc.loop = true;
-        engineIdleSrc.playbackRate.value = 0.78;
-        engineIdleSrc.connect(idleGain);
+        engineIdleSrc.playbackRate.value = 0.95;
+        engineIdleSrc.connect(engineFilter);
         engineIdleSrc.start();
-      }
-      if (buffers.engineLoop && !engineLoopSrc) {
-        engineLoopSrc = ctx.createBufferSource();
-        engineLoopSrc.buffer = buffers.engineLoop;
-        engineLoopSrc.loop = true;
-        engineLoopSrc.playbackRate.value = 0.72;
-        engineLoopSrc.connect(loopGain);
-        engineLoopSrc.start();
       }
       if (buffers.tireSkid && !tireSkidSrc) {
         tireSkidSrc = ctx.createBufferSource();
@@ -1967,6 +1957,11 @@
         decoded = true;
         decoding = false;
         startLoops();
+        if (pendingStart && state.engineOn && !muted) {
+          pendingStart = false;
+          ignitionHoldUntil = ctx.currentTime + 2.35;
+          playOneShot(buffers.ignition, 0.85, 1.0);
+        }
       });
     }
 
@@ -1976,27 +1971,19 @@
         try {
           ctx = new AudioCtx();
           masterGain = ctx.createGain();
-          masterGain.gain.value = muted ? 0 : 0.58;
+          masterGain.gain.value = muted ? 0 : 0.65;
           masterGain.connect(ctx.destination);
 
-          // سلسلة صوت المحرك الحقيقي (Idle عميق + Loop رياضي عبر Lowpass Filter ديناميكي)
+          // قناة واحدة نظيفة لصوت موتور السيارة المسجّل (بدون خلط صوتين)
           engineFilter = ctx.createBiquadFilter();
           engineFilter.type = "lowpass";
-          engineFilter.frequency.value = 520;
-          engineFilter.Q.value = 1.1;
+          engineFilter.frequency.value = 1400;
+          engineFilter.Q.value = 0.7;
 
           engineMasterGain = ctx.createGain();
           engineMasterGain.gain.value = 0.0;
           engineFilter.connect(engineMasterGain);
           engineMasterGain.connect(masterGain);
-
-          idleGain = ctx.createGain();
-          idleGain.gain.value = 0.42;
-          idleGain.connect(engineFilter);
-
-          loopGain = ctx.createGain();
-          loopGain.gain.value = 0.10;
-          loopGain.connect(engineFilter);
 
           // قناة صوت احتكاك الكوتش بالأسفلت عند الفرملة
           skidGain = ctx.createGain();
@@ -2018,7 +2005,7 @@
       muted = Boolean(nextMuted);
       if (ui.btnSound) ui.btnSound.classList.toggle("is-muted", muted);
       if (ctx && masterGain) {
-        masterGain.gain.setTargetAtTime(muted ? 0 : 0.58, ctx.currentTime, 0.04);
+        masterGain.gain.setTargetAtTime(muted ? 0 : 0.65, ctx.currentTime, 0.04);
       }
     }
 
@@ -2047,29 +2034,29 @@
       const speedNorm = clamp(absSpeed / CAR_SPECS.maxSpeed, 0, 1);
 
       if (!engineOn) {
-        engineMasterGain.gain.setTargetAtTime(0.0, now, 0.16);
+        engineMasterGain.gain.setTargetAtTime(0.0, now, 0.05);
         skidGain.gain.setTargetAtTime(0.0, now, 0.05);
         return;
       }
 
-      engineStopping = false;
+      // انتظار انتهاء صوت التدوير (Ignition) قبل دخول صوت الدوران المستمر بدون تداخل
+      if (now < ignitionHoldUntil) {
+        engineMasterGain.gain.setTargetAtTime(0.0, now, 0.06);
+        return;
+      }
+
       const rpmNorm = clamp((car.rpm - 850) / 6000, 0, 1);
       const isAccel = Math.abs(throttle) > 0.05;
       const inShift = car.shiftCutTimer > 0;
       const shiftDip = inShift ? 0.55 : 1.0;
       const rateSmooth = inShift ? 0.14 : 0.08;
 
-      // مزج سلس بين تسجيل الخمول الحقيقي وتسجيل التسارع الرياضي حسب الـ RPM والنقلة الحالية
+      // تعديل سرعة وتصفية صوت الموتور الواحد بسلاسة حسب الـ RPM والنقلة الحالية
       if (engineIdleSrc) {
-        engineIdleSrc.playbackRate.setTargetAtTime(0.78 + rpmNorm * 0.77, now, rateSmooth);
+        engineIdleSrc.playbackRate.setTargetAtTime(0.95 + rpmNorm * 0.90, now, rateSmooth);
       }
-      if (engineLoopSrc) {
-        engineLoopSrc.playbackRate.setTargetAtTime(0.75 + rpmNorm * 1.00, now, rateSmooth);
-      }
-      idleGain.gain.setTargetAtTime(lerp(0.45, 0.16, rpmNorm), now, 0.08);
-      loopGain.gain.setTargetAtTime(lerp(0.08, 0.55, rpmNorm), now, 0.08);
-      engineFilter.frequency.setTargetAtTime(550 + rpmNorm * 3200 + (isAccel ? 400 : 0), now, 0.08);
-      engineMasterGain.gain.setTargetAtTime((0.30 + rpmNorm * 0.34 + (isAccel ? 0.08 : 0)) * shiftDip, now, 0.07);
+      engineFilter.frequency.setTargetAtTime(1200 + rpmNorm * 4000, now, 0.08);
+      engineMasterGain.gain.setTargetAtTime((0.55 + rpmNorm * 0.30 + (isAccel ? 0.08 : 0)) * shiftDip, now, 0.07);
 
       // صوت احتكاك الكوتش بالأسفلت الحقيقي عند الفرملة القوية
       const brakingHard = car.braking && absSpeed > 1.2;
@@ -2091,23 +2078,22 @@
 
     function playEngineStart() {
       unlock();
-      engineStopping = false;
-      playOneShot(buffers.ignition, 0.50, 1.0);
-      // تشغيل الصوت المصري الشهير "اتكل على الله" فور تدوير المحرك
-      setTimeout(() => {
-        if (state.engineOn && !muted) {
-          playOneShot(buffers.startVoice, 0.85, 1.0);
-        }
-      }, 380);
+      if (!initialized || !ctx) return;
+      if (!decoded || !buffers.ignition) {
+        pendingStart = true;
+        return;
+      }
+      ignitionHoldUntil = ctx.currentTime + 2.35;
+      if (engineMasterGain) engineMasterGain.gain.setTargetAtTime(0.0, ctx.currentTime, 0.04);
+      playOneShot(buffers.ignition, 0.85, 1.0);
     }
 
     function playEngineStop() {
+      pendingStart = false;
+      ignitionHoldUntil = 0;
       if (!initialized || !ctx || ctx.state !== "running") return;
-      engineStopping = true;
-      const now = ctx.currentTime;
-      if (engineIdleSrc) engineIdleSrc.playbackRate.setTargetAtTime(0.35, now, 0.18);
-      if (engineLoopSrc) engineLoopSrc.playbackRate.setTargetAtTime(0.35, now, 0.18);
-      engineMasterGain.gain.setTargetAtTime(0.0, now, 0.18);
+      if (engineMasterGain) engineMasterGain.gain.setTargetAtTime(0.0, ctx.currentTime, 0.05);
+      playOneShot(buffers.engineStop, 0.85, 1.0);
     }
 
     function playShiftPop() {
@@ -2202,7 +2188,7 @@
       state.car.engineStarterTimer = 0.85;
       state.car.gearNum = 1;
       soundEngine.playEngineStart();
-      showToast("اتكلنا على الله! — Engine Started ✓", "success", 2000);
+      showToast("Engine Started ✓", "success", 1600);
     } else {
       stopAutoPark(true);
       state.car.gearNum = 1;
@@ -2339,7 +2325,10 @@
   function startAutoPark(bayId = state.targetBayId) {
     const bay = BAY_MAP[bayId];
     if (!bay || bay.occupied) return;
-    if (!state.engineOn) toggleEngine(true);
+    if (!state.engineOn) {
+      showToast("Engine is OFF — press Power (E) to start!", "warning", 2000);
+      return;
+    }
 
     state.targetBayId = bayId;
     // فتح البوابة تلقائيًا فقط إذا كانت السيارة خارج الجراج أو قريبة من المدخل
