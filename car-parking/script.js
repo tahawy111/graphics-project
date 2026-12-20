@@ -5,9 +5,14 @@
   // =========================================================================
   // 1. تهيئة سياق الرسم WebGL
   // =========================================================================
+  // كشف الأجهزة اللوحية والموبايل (شاشات اللمس) لضبط الدقة والظلال والأداء تلقائيًا
+  const isTouchDevice =
+    (typeof navigator !== "undefined" && (navigator.maxTouchPoints > 0 || /Android|iPad|iPhone|iPod|Tablet|Mobile/i.test(navigator.userAgent || ""))) ||
+    (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+
   const canvas = document.getElementById("gl-canvas");
   const gl = canvas.getContext("webgl", {
-    antialias: true,
+    antialias: !isTouchDevice,
     alpha: false,
     stencil: true,
     powerPreference: "high-performance",
@@ -723,9 +728,26 @@
 
   const BLACK = [0, 0, 0];
   const WHITE = [1, 1, 1];
+  let blendEnabled = false;
+  let camFwdX = 0;
+  let camFwdZ = -1;
+
+  // فحص سريع لإخفاء العناصر الواقعة خلف الكاميرا أو خارج مدى الرؤية (Frustum + Distance Culling)
+  function isPointVisible(px, pz, radius = 6, maxDist = 100) {
+    const dx = px - state.cam.eye[0];
+    const dz = pz - state.cam.eye[2];
+    if (dx * dx + dz * dz > maxDist * maxDist) return false;
+    return dx * camFwdX + dz * camFwdZ >= -radius;
+  }
 
   function drawMesh(geo, modelMat, color, emissive = BLACK, alpha = 1.0, opts = null) {
     bindGeometry(geo);
+    const needsBlend = alpha < 0.999;
+    if (needsBlend !== blendEnabled) {
+      blendEnabled = needsBlend;
+      if (needsBlend) gl.enable(gl.BLEND);
+      else gl.disable(gl.BLEND);
+    }
     const useTex = Boolean(opts && opts.tex);
     const tex = useTex ? opts.tex : whiteTex;
     if (activeTex !== tex) {
@@ -3083,19 +3105,22 @@
 
       for (const rootIdx of activeModel.sceneRoots) collectNode(rootIdx, modelRoot);
 
-      // تمريرة الظل ثلاثي الأبعاد المسقط فعليًا (Planar Projected Shadow + Stencil لمنع التداخل المزدوج)
-      gl.enable(gl.STENCIL_TEST);
-      gl.stencilFunc(gl.EQUAL, 0, 0xff);
-      gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
-      gl.depthMask(false);
-      const shadowProj = mat4ShadowPlane(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2], 0.017);
-      const shadowAlpha = lerp(0.42, 0.16, state.nightFactor);
-      for (const item of opaqueQueue) {
-        const sm = mat4Multiply(shadowProj, item.m);
-        drawMesh(item.prim, sm, [0.02, 0.03, 0.05], BLACK, shadowAlpha, { gloss: 0.0 });
+      // تمريرة الظل ثلاثي الأبعاد المسقط فعليًا (تعمل لسيارة اللاعب دائمًا، وللسيارات القريبة على الكمبيوتر فقط لحفظ أداء التابلت)
+      const want3DShadow = isPlayer || (!isTouchDevice && Math.hypot(x - state.cam.eye[0], z - state.cam.eye[2]) < 45);
+      if (want3DShadow) {
+        gl.enable(gl.STENCIL_TEST);
+        gl.stencilFunc(gl.EQUAL, 0, 0xff);
+        gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+        gl.depthMask(false);
+        const shadowProj = mat4ShadowPlane(SUN_DIR[0], SUN_DIR[1], SUN_DIR[2], 0.017);
+        const shadowAlpha = lerp(0.42, 0.16, state.nightFactor);
+        for (const item of opaqueQueue) {
+          const sm = mat4Multiply(shadowProj, item.m);
+          drawMesh(item.prim, sm, [0.02, 0.03, 0.05], BLACK, shadowAlpha, { gloss: 0.0 });
+        }
+        gl.depthMask(true);
+        gl.disable(gl.STENCIL_TEST);
       }
-      gl.depthMask(true);
-      gl.disable(gl.STENCIL_TEST);
 
       const paintCol = isPlayer && isRealSedan ? [0.96, 0.97, 0.99] : color;
       const drawItem = ({ prim, m, mat }) => {
@@ -3607,12 +3632,12 @@
     drawLampPost( 14.6, -12.0, -1, 0);
     drawLampPost(-14.6,  10.4,  1, 0);
     drawLampPost( 14.6,  10.4, -1, 0);
-    // أعمدة إنارة على جانبي الشارع الرئيسي الممتد (مع إخفاء الأعمدة البعيدة خارج مدى الضباب لتحسين الأداء)
+    // أعمدة إنارة على جانبي الشارع الرئيسي الممتد (مع إخفاء الأعمدة البعيدة أو خلف الكاميرا)
+    const lampMaxDist = isTouchDevice ? 70 : 110;
     for (let lx = -186; lx <= 186; lx += 22) {
       if (Math.abs(lx) < 8) continue;
-      if (Math.abs(lx - state.cam.eye[0]) > 115) continue;
-      drawLampPost(lx, 21.3, 0,  1);
-      drawLampPost(lx, 44.8, 0, -1);
+      if (isPointVisible(lx, 21.3, 6, lampMaxDist)) drawLampPost(lx, 21.3, 0,  1);
+      if (isPointVisible(lx, 44.8, 6, lampMaxDist)) drawLampPost(lx, 44.8, 0, -1);
     }
 
     // 2) الأشجار الواقعية (مجسم GLB بخامة لحاء وأوراق حقيقية مقصوصة بالـ Alpha Cutout + احتياطي سلس أثناء التحميل)
@@ -3645,7 +3670,7 @@
       }
     };
 
-    const drawTree = (tx, tz, sc) => {
+    const drawTree = (tx, tz, sc, dist) => {
       // ظل أرضي دائري ناعم تحت الشجرة
       let shM = mat4Translate(I, tx - 0.35 * sc, 0.012, tz - 0.28 * sc);
       shM = mat4Scale(shM, (treeModel ? 3.8 : 2.8) * sc, 0.004, (treeModel ? 3.8 : 2.8) * sc);
@@ -3656,7 +3681,9 @@
       gl.disable(gl.CULL_FACE);
       gl.depthMask(true);
 
-      if (treeModel && treeModel.bounds) {
+      // نظام LOD: الأشجار القريبة بالمجسم الواقعي الكامل، والبعيدة بالشكل السلس الخفيف لسرعة فائقة على التابلت
+      const highDetailDist = isTouchDevice ? 36 : 80;
+      if (treeModel && treeModel.bounds && dist < highDetailDist) {
         // توحيد ارتفاع الشجرة الواقعية (5.8م × sc) وتثبيت قاعدة الجذع على الأرض y=0 مع تدوير متنوع لكل شجرة
         const b = treeModel.bounds;
         const s = (5.8 * sc) / Math.max(b.size[1], 0.01);
@@ -3688,10 +3715,12 @@
         drawMesh(sphereGeo, fm, col, BLACK, 1.0, { gloss: 0.08 });
       }
     };
+    const treeMaxDist = isTouchDevice ? 65 : 105;
     for (const [tx, tz, sc] of TREES) {
-      // استبعاد الأشجار البعيدة خارج مدى ضباب الأفق للحفاظ على سلاسة الإطارات (FPS)
-      if (Math.hypot(tx - state.cam.eye[0], tz - state.cam.eye[2]) > 110) continue;
-      drawTree(tx, tz, sc);
+      // استبعاد الأشجار خلف الكاميرا أو خارج مدى ضباب الأفق للحفاظ على سلاسة الإطارات (FPS)
+      if (!isPointVisible(tx, tz, 8, treeMaxDist)) continue;
+      const dist = Math.hypot(tx - state.cam.eye[0], tz - state.cam.eye[2]);
+      drawTree(tx, tz, sc, dist);
     }
 
     // 3) الأقماع المرورية الواقعية (مخروط دائري أملس بخامة شرائط عاكسة حمراء وبيضاء)
@@ -3711,7 +3740,9 @@
     for (const [cx, cz] of cones) drawTrafficCone(cx, cz);
 
     // الأبراج وناطحات السحاب بواجهة زجاجية واقعية في الخلفية
+    const bldgMaxDist = isTouchDevice ? 95 : 130;
     for (const b of BUILDINGS) {
+      if (!isPointVisible(b.x, b.z, 14, bldgMaxDist)) continue;
       let bm = mat4Translate(I, b.x, b.h * 0.5 - 0.1, b.z);
       bm = mat4Scale(bm, b.w, b.h, b.d);
       const bEm = state.nightFactor > 0.25 ? [0.06 * state.nightFactor, 0.06 * state.nightFactor, 0.04 * state.nightFactor] : BLACK;
@@ -3725,7 +3756,10 @@
 
   /** ترسم الإطار الكامل: السماء أولًا، ثم جميع مجسمات الموقف والسيارات والظلال المسقطة. */
   function renderScene() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // ضبط دقة اللوحة بذكاء (1.0 على التابلت والموبايل لمنع استنزاف GPU الشاشة الرتينا)
+    const dpr = isTouchDevice
+      ? Math.min(window.devicePixelRatio || 1, 1.0)
+      : Math.min(window.devicePixelRatio || 1, 1.5);
     const width = Math.max(1, Math.floor(canvas.clientWidth * dpr));
     const height = Math.max(1, Math.floor(canvas.clientHeight * dpr));
     if (canvas.width !== width || canvas.height !== height) {
@@ -3747,10 +3781,17 @@
     gl.uniform1f(skyLocs.uNightFactor, state.nightFactor);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
-    // 2) تفعيل اختبار العمق والشفافية لرسم المشهد ثلاثي الأبعاد
+    // 2) تفعيل اختبار العمق (الشفافية تُفعَّل تلقائيًا داخل drawMesh للأجسام الشفافة فقط لتسريع الرسم)
     gl.enable(gl.DEPTH_TEST);
-    gl.enable(gl.BLEND);
+    gl.disable(gl.BLEND);
+    blendEnabled = false;
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    const fdx = state.cam.target[0] - state.cam.eye[0];
+    const fdz = state.cam.target[2] - state.cam.eye[2];
+    const fLen = Math.hypot(fdx, fdz) || 1;
+    camFwdX = fdx / fLen;
+    camFwdZ = fdz / fLen;
 
     const aspect = canvas.width / Math.max(1, canvas.height);
     const proj = mat4Perspective((48 * Math.PI) / 180, aspect, 0.5, 160);
@@ -3778,9 +3819,11 @@
     drawWallsBoothAndGate();
     drawEnvironmentProps();
 
-    // رسم السيارات الـ 4 المركونة مسبقًا
+    // رسم السيارات الـ 4 المركونة مسبقًا (مع استبعاد ما هو خلف الكاميرا أو بعيد جدًا)
+    const carMaxDist = isTouchDevice ? 65 : 95;
     for (const bay of PARKING_BAYS) {
       if (!bay.occupied) continue;
+      if (!isPointVisible(bay.x, bay.z, 5, carMaxDist)) continue;
       drawCar({
         x: bay.x,
         z: bay.z,

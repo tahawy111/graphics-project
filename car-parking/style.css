@@ -985,6 +985,29 @@ kbd {
    التجاوب مع الشاشات الصغيرة والتابلت والهواتف
    ========================================================================== */
 @media (max-width: 1024px) {
+  /* تعطيل ضبابية الخلفية الثقيلة فوق WebGL على التابلت والموبايل لمضاعفة سرعة الإطارات */
+  .glass-chip,
+  .camera-switcher,
+  .icon-btn,
+  .scale-toggle-pill,
+  .scale-panel-body,
+  .car-panel-body,
+  .control-dock,
+  .hud-toast {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: rgba(255, 255, 255, 0.92);
+  }
+  body.night-mode .glass-chip,
+  body.night-mode .camera-switcher,
+  body.night-mode .icon-btn,
+  body.night-mode .scale-toggle-pill,
+  body.night-mode .scale-panel-body,
+  body.night-mode .car-panel-body,
+  body.night-mode .control-dock {
+    background: rgba(15, 23, 42, 0.92);
+  }
+
   .control-dock {
     position: fixed;
     top: 62px;
