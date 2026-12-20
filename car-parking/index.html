@@ -6,10 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>3D Car Parking Simulation — WebGL</title>
   <!-- ملف التنسيقات الرئيسي -->
-  <link rel="stylesheet" href="style.css?v=1" />
+  <link rel="stylesheet" href="style.css?v=2" />
 </head>
 <body>
-  <!-- لوحة الرسم الخاصة بـ WebGL التي يُرسم عليها السماء والموقف والسيارات والبوابة في الفضاء ثلاثي الأبعاد -->
+  <!-- لوحة الرسم الخاصة بـ WebGL التي يُرسم عليها السماء والموقف والسيارات الواقعية والبوابة ثلاثية الأبعاد -->
   <canvas id="gl-canvas" aria-label="3D Car Parking Simulation Canvas"></canvas>
 
   <!-- طبقة واجهة المستخدم (HUD) العائمة فوق الـ Canvas -->
@@ -17,43 +17,35 @@
 
     <!-- الشريط العلوي: شارات الحالة على اليسار وأزرار الكاميرا والإعدادات على اليمين -->
     <header class="top-bar">
-      <!-- شارات الحالة اليسرى (تختفي عند إخفاء الواجهة بزر H أو أيقونة العين) -->
       <div class="top-left-chips ui-hideable">
-        <!-- شارة اسم المشروع -->
         <div class="glass-chip brand-chip">
           <span class="brand-dot" aria-hidden="true"></span>
           <span class="chip-title">3D Car Parking</span>
         </div>
 
-        <!-- مؤشر حالة السيارة والركن الحية: Ready / Driving / Gate Closed / Collision! / Auto-Parking... / Parked -->
         <div class="glass-chip status-chip" id="parking-status-chip">
           <span class="status-dot" id="status-dot" aria-hidden="true"></span>
           <strong id="status-label">Ready</strong>
         </div>
 
-        <!-- مؤشر الغيار (P / D / R) والسرعة الحالية بالكيلومتر/ساعة -->
         <div class="glass-chip telemetry-chip" title="Current Gear & Speed">
           <span class="gear-badge gear-p" id="gear-badge">P</span>
           <span id="speed-label">0 km/h</span>
         </div>
 
-        <!-- عدد المواقف الفارغة المتاحة داخل الجراج -->
         <div class="glass-chip status-chip" title="Available Parking Bays">
           <span class="chip-label">Bays:</span>
           <strong id="spots-label">4 / 8 Free</strong>
         </div>
       </div>
 
-      <!-- أزرار الشريط العلوي اليمنى: تبديل الكاميرات، الليل/النهار، الاختصارات، إعادة الكاميرا، ملء الشاشة، إخفاء الواجهة -->
       <div class="top-right-actions">
-        <!-- مبدّل أوضاع الكاميرا الثلاثة (Orbit / Chase / Top) -->
         <div class="camera-switcher ui-hideable" role="group" aria-label="Camera Mode">
-          <button type="button" class="cam-btn active" data-cam="orbit" title="Orbit Camera (C)">Orbit</button>
-          <button type="button" class="cam-btn" data-cam="chase" title="Chase Camera (C)">Chase</button>
+          <button type="button" class="cam-btn" data-cam="orbit" title="Orbit Camera (C)">Orbit</button>
+          <button type="button" class="cam-btn active" data-cam="chase" title="Chase Camera (C)">Chase</button>
           <button type="button" class="cam-btn" data-cam="top" title="Top-Down Camera (C)">Top</button>
         </div>
 
-        <!-- زر التبديل بين وضع النهار ووضع الليل -->
         <button type="button" class="icon-btn ui-hideable" id="btn-day-night" title="Toggle Day / Night (N)" aria-label="Toggle Day or Night Mode">
           <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
@@ -71,7 +63,6 @@
           </svg>
         </button>
 
-        <!-- زر فتح نافذة اختصارات لوحة المفاتيح والماوس -->
         <button type="button" class="icon-btn ui-hideable" id="btn-shortcuts" title="Keyboard & Mouse Shortcuts (?)" aria-label="Shortcuts">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="10"></circle>
@@ -80,15 +71,13 @@
           </svg>
         </button>
 
-        <!-- زر إعادة الكاميرا لزاويتها ومسافتها الافتراضية -->
-        <button type="button" class="icon-btn ui-hideable" id="btn-reset-camera" title="Reset Camera (R)" aria-label="Reset Camera">
+        <button type="button" class="icon-btn ui-hideable" id="btn-reset-camera" title="Cycle Camera Zoom (Z)" aria-label="Cycle Camera Zoom">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
             <circle cx="12" cy="13" r="4"></circle>
           </svg>
         </button>
 
-        <!-- زر تبديل وضع ملء الشاشة -->
         <button type="button" class="icon-btn ui-hideable" id="btn-fullscreen" title="Toggle Fullscreen (F)" aria-label="Fullscreen">
           <svg class="icon-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="15 3 21 3 21 9"></polyline>
@@ -104,7 +93,6 @@
           </svg>
         </button>
 
-        <!-- زر إخفاء/إظهار الواجهة (يبقى ظاهرًا دائمًا لاسترجاع الأزرار) -->
         <button type="button" class="icon-btn ui-toggle-btn" id="btn-toggle-ui" title="Hide/Show UI (H)" aria-label="Hide or Show UI">
           <svg class="icon-eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
@@ -119,12 +107,11 @@
       </div>
     </header>
 
-    <!-- إشعار مؤقت (Toast) يظهر أعلى المنتصف لرسائل نجاح الركن أو البوابة المغلقة أو التصادم -->
+    <!-- إشعار مؤقت (Toast) أعلى المنتصف -->
     <div id="hud-toast" class="hud-toast" role="status" aria-live="polite"></div>
 
-    <!-- لوحة جانبية قابلة للطي لاستعراض مصفوفة التحجيم (Scaling Matrix) على السيارة وأجزائها -->
+    <!-- لوحة جانبية قابلة للطي لاستعراض مصفوفة التحجيم (Scaling Matrix) على السيارة -->
     <aside class="scale-panel-wrap ui-hideable" id="scale-panel-wrap">
-      <!-- زر فتح وإغلاق قائمة منزلقات الحجم -->
       <button type="button" class="scale-toggle-pill" id="btn-scale-toggle" aria-expanded="false" aria-controls="scale-panel-body">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
@@ -135,7 +122,6 @@
         </svg>
       </button>
 
-      <!-- جسم اللوحة الذي يحتوي على المنزلقات الثلاثة لتغيير مقياس السيارة والهيكل والعجلات -->
       <div class="scale-panel-body" id="scale-panel-body">
         <div class="scale-panel-header">
           <span>Car Scaling</span>
@@ -156,48 +142,124 @@
       </div>
     </aside>
 
-    <!-- لوحة الأسهم العائمة (D-Pad) أسفل اليسار لقيادة السيارة والتوجيه والفرامل -->
-    <div class="dpad-floating ui-hideable" aria-label="Car Driving Controls">
-      <div class="dpad">
-        <!-- تقديم للأمام -->
-        <button type="button" class="dpad-btn dpad-up" data-drive="forward" title="Accelerate Forward (W / ↑)" aria-label="Drive Forward">
-          <svg viewBox="0 0 24 14" aria-hidden="true">
-            <polygon points="12,1 2,13 12,13" fill="#ffffff"></polygon>
-            <polygon points="12,1 12,13 22,13" fill="#cbd5e1"></polygon>
-          </svg>
-        </button>
-        <!-- انعطاف يسار -->
-        <button type="button" class="dpad-btn dpad-left" data-drive="left" title="Steer Left (A / ←)" aria-label="Steer Left">
-          <svg viewBox="0 0 14 24" aria-hidden="true">
-            <polygon points="1,12 13,2 13,12" fill="#ffffff"></polygon>
-            <polygon points="1,12 13,12 13,22" fill="#cbd5e1"></polygon>
-          </svg>
-        </button>
-        <!-- زر الفرامل في المنتصف -->
-        <button type="button" class="dpad-center" data-drive="brake" title="Brake (Space)" aria-label="Brake">
-          <span class="dpad-center-label">B</span>
-        </button>
-        <!-- انعطاف يمين -->
-        <button type="button" class="dpad-btn dpad-right" data-drive="right" title="Steer Right (D / →)" aria-label="Steer Right">
-          <svg viewBox="0 0 14 24" aria-hidden="true">
-            <polygon points="13,12 1,2 1,12" fill="#ffffff"></polygon>
-            <polygon points="13,12 1,12 1,22" fill="#cbd5e1"></polygon>
-          </svg>
-        </button>
-        <!-- رجوع للخلف -->
-        <button type="button" class="dpad-btn dpad-down" data-drive="backward" title="Reverse (S / ↓)" aria-label="Reverse">
-          <svg viewBox="0 0 24 14" aria-hidden="true">
-            <polygon points="12,13 2,1 12,1" fill="#ffffff"></polygon>
-            <polygon points="12,13 12,1 22,1" fill="#cbd5e1"></polygon>
-          </svg>
-        </button>
+    <!-- ================================================================
+         عناصر قيادة ألعاب الموبايل والتابلت:
+         1) الدركسيون التفاعلي أسفل اليسار (يسحب يمينًا ويسارًا للتوجيه)
+         ================================================================ -->
+    <div class="steering-wrap ui-hideable" id="steering-wheel-pad" aria-label="Steering Wheel">
+      <div class="steering-wheel" id="steering-wheel">
+        <svg viewBox="0 0 220 220" aria-hidden="true">
+          <defs>
+            <linearGradient id="rimGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#3f4652" />
+              <stop offset="40%" stop-color="#171b22" />
+              <stop offset="100%" stop-color="#0b0d11" />
+            </linearGradient>
+            <linearGradient id="metalGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#eef2f6" />
+              <stop offset="50%" stop-color="#9aa5b5" />
+              <stop offset="100%" stop-color="#4e5866" />
+            </linearGradient>
+            <radialGradient id="hubGrad" cx="45%" cy="35%" r="65%">
+              <stop offset="0%" stop-color="#525a67" />
+              <stop offset="65%" stop-color="#22262e" />
+              <stop offset="100%" stop-color="#0e1116" />
+            </radialGradient>
+            <radialGradient id="capGrad" cx="40%" cy="32%" r="65%">
+              <stop offset="0%" stop-color="#f8fafc" />
+              <stop offset="65%" stop-color="#8b96a6" />
+              <stop offset="100%" stop-color="#3a424e" />
+            </radialGradient>
+          </defs>
+
+          <!-- الطارة الجلدية الخارجية -->
+          <circle cx="110" cy="110" r="92" fill="none" stroke="url(#rimGrad)" stroke-width="24" />
+          <circle cx="110" cy="110" r="103" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="2" />
+          <circle cx="110" cy="110" r="80" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="1.5" />
+          <!-- علامة المنتصف العلوية لتوضيح زاوية دوران الدركسيون -->
+          <rect x="104" y="6" width="12" height="22" rx="4" fill="#ef4444" />
+
+          <!-- الأذرع المعدنية الثلاثة -->
+          <path d="M28 96 L82 104 L82 132 L29 124 Z" fill="url(#metalGrad)" />
+          <path d="M192 96 L138 104 L138 132 L191 124 Z" fill="url(#metalGrad)" />
+          <path d="M78 130 L142 130 L124 196 L96 196 Z" fill="url(#metalGrad)" />
+          <path d="M88 134 L132 134 L119 194 L101 194 Z" fill="#181c23" />
+
+          <!-- أزرار التحكم الجانبية على المقود -->
+          <rect x="38" y="102" width="28" height="22" rx="5" fill="#1f242c" stroke="#9aa5b5" stroke-width="1.4" />
+          <rect x="42" y="106" width="8" height="6" rx="1.5" fill="#475569" />
+          <rect x="54" y="106" width="8" height="6" rx="1.5" fill="#475569" />
+          <rect x="42" y="114" width="20" height="6" rx="1.5" fill="#334155" />
+
+          <rect x="154" y="102" width="28" height="22" rx="5" fill="#1f242c" stroke="#9aa5b5" stroke-width="1.4" />
+          <rect x="158" y="106" width="8" height="6" rx="1.5" fill="#475569" />
+          <rect x="170" y="106" width="8" height="6" rx="1.5" fill="#475569" />
+          <rect x="158" y="114" width="20" height="6" rx="1.5" fill="#334155" />
+
+          <!-- مركز الدركسيون (الوسادة الهوائية والشعار المعدني) -->
+          <path d="M62 104 C62 76, 158 76, 158 104 C158 138, 134 162, 110 162 C86 162, 62 138, 62 104 Z" fill="url(#hubGrad)" stroke="rgba(255,255,255,0.22)" stroke-width="2" />
+          <circle cx="110" cy="116" r="19" fill="url(#capGrad)" stroke="#1e242e" stroke-width="2" />
+          <circle cx="110" cy="116" r="13" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="1.5" />
+        </svg>
       </div>
     </div>
 
-    <!-- شريط التحكم السفلي: البوابة، المصابيح، اختيار الموقف المستهدف، الركن التلقائي، وإعادة الضبط -->
+    <!-- 2) ناقل الحركة (الفتيس) منتصف اليمين للتبديل بين قدام (D) و ورا (R) -->
+    <div class="gear-shifter-wrap ui-hideable" id="gear-shifter" data-gear="D" role="group" aria-label="Gear Shifter (Drive / Reverse)">
+      <div class="shifter-plate">
+        <button type="button" class="shift-slot shift-d active" data-set-gear="D" title="Drive — Forward">D</button>
+        <div class="shifter-track" aria-hidden="true">
+          <div class="shifter-knob" id="shifter-knob">
+            <span class="knob-top">D/R</span>
+          </div>
+        </div>
+        <button type="button" class="shift-slot shift-r" data-set-gear="R" title="Reverse — Backward">R</button>
+      </div>
+    </div>
+
+    <!-- 3) دواستا الفرامل (أفقي) والبنزين (رأسي) المعدنيتان أسفل اليمين -->
+    <div class="pedals-wrap ui-hideable" aria-label="Brake and Gas Pedals">
+      <!-- دواسة الفرامل -->
+      <button type="button" class="pedal-btn pedal-brake" id="pedal-brake" title="Brake (Space)" aria-label="Brake Pedal">
+        <svg viewBox="0 0 120 74" aria-hidden="true">
+          <defs>
+            <linearGradient id="pedalMetal" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#f8fafc" />
+              <stop offset="55%" stop-color="#cbd5e1" />
+              <stop offset="100%" stop-color="#64748b" />
+            </linearGradient>
+          </defs>
+          <path d="M14 14 Q60 6 106 14 L112 58 Q112 68 100 68 L20 68 Q8 68 8 58 Z" fill="url(#pedalMetal)" stroke="#1e293b" stroke-width="4" />
+          <g fill="#1e293b">
+            <circle cx="28" cy="25" r="4.8" /><circle cx="46" cy="24" r="4.8" /><circle cx="64" cy="24" r="4.8" /><circle cx="82" cy="25" r="4.8" /><circle cx="96" cy="27" r="4.2" />
+            <circle cx="24" cy="39" r="4.8" /><circle cx="42" cy="38" r="4.8" /><circle cx="60" cy="38" r="4.8" /><circle cx="78" cy="39" r="4.8" /><circle cx="95" cy="40" r="4.2" />
+            <circle cx="25" cy="54" r="4.6" /><circle cx="42" cy="54" r="4.6" /><circle cx="59" cy="54" r="4.6" />
+          </g>
+          <path d="M72 48 L102 48 L98 61 L69 61 Z" fill="#1e293b" opacity="0.85" />
+        </svg>
+        <span class="pedal-caption">BRAKE</span>
+      </button>
+
+      <!-- دواسة البنزين -->
+      <button type="button" class="pedal-btn pedal-gas" id="pedal-gas" title="Gas / Accelerate (W / ↑)" aria-label="Gas Pedal">
+        <svg viewBox="0 0 76 140" aria-hidden="true">
+          <path d="M18 10 L58 10 Q66 10 66 20 L60 124 Q60 132 50 132 L18 132 Q10 132 10 122 L12 20 Q12 10 18 10 Z" fill="url(#pedalMetal)" stroke="#1e293b" stroke-width="4" />
+          <g fill="#1e293b">
+            <circle cx="28" cy="26" r="5" /><circle cx="48" cy="26" r="5" />
+            <circle cx="27" cy="44" r="5" /><circle cx="47" cy="44" r="5" />
+            <circle cx="26" cy="62" r="5" /><circle cx="46" cy="62" r="5" />
+            <circle cx="26" cy="80" r="5" /><circle cx="45" cy="80" r="5" />
+            <circle cx="25" cy="98" r="5" /><circle cx="44" cy="98" r="5" />
+          </g>
+          <path d="M20 112 L51 112 L48 124 L18 124 Z" fill="#1e293b" opacity="0.85" />
+        </svg>
+        <span class="pedal-caption">GAS</span>
+      </button>
+    </div>
+
+    <!-- شريط التحكم السفلي المركزي: البوابة، المصابيح، اختيار الموقف المستهدف، الركن التلقائي، إعادة الضبط -->
     <nav class="control-dock ui-hideable" id="control-dock" aria-label="Parking Controls">
       <div class="dock-groups">
-        <!-- مجموعة التحكم ببوابة الجراج -->
         <div class="ctrl-group">
           <span class="ctrl-label">Gate</span>
           <button type="button" class="toggle-chip" id="btn-gate-toggle" title="Open / Close Barrier Gate (G)">
@@ -206,7 +268,6 @@
           </button>
         </div>
 
-        <!-- مجموعة التحكم في مصابيح السيارة -->
         <div class="ctrl-group">
           <span class="ctrl-label">Headlights</span>
           <button type="button" class="toggle-chip is-on" id="btn-lights-toggle" title="Toggle Headlights (L)">
@@ -215,7 +276,6 @@
           </button>
         </div>
 
-        <!-- مجموعة اختيار الموقف الفارغ المستهدف للركن التلقائي -->
         <div class="ctrl-group">
           <span class="ctrl-label">Target Bay</span>
           <div class="bay-selector" role="group" aria-label="Select Target Parking Bay">
@@ -228,7 +288,6 @@
 
         <div class="dock-divider" aria-hidden="true"></div>
 
-        <!-- أزرار الإجراءات الرئيسية: بدء/إيقاف الركن التلقائي وإعادة السيارة لنقطة البداية -->
         <div class="ctrl-actions">
           <button type="button" class="action-pill autopark-btn" id="btn-autopark" title="Start / Stop Auto-Park (P)">
             <span class="autopark-icon" id="autopark-icon" aria-hidden="true">▶</span>
@@ -241,7 +300,7 @@
       </div>
     </nav>
 
-    <!-- نافذة منبثقة تعرض جميع اختصارات لوحة المفاتيح والماوس واللمس -->
+    <!-- نافذة اختصارات لوحة المفاتيح والماوس واللمس -->
     <div id="shortcuts-modal" class="shortcuts-modal" hidden>
       <div class="shortcuts-card" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
         <div class="shortcuts-header">
@@ -249,14 +308,15 @@
           <button type="button" class="icon-btn modal-close-btn" id="btn-close-shortcuts" aria-label="Close Shortcuts">✕</button>
         </div>
         <div class="shortcuts-grid">
-          <div class="shortcut-item"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑↓←→</kbd><span>Drive &amp; Steer car</span></div>
+          <div class="shortcut-item"><kbd>Steering Wheel</kbd><span>Drag left / right to steer</span></div>
+          <div class="shortcut-item"><kbd>D / R Shifter</kbd><span>Select Drive or Reverse gear</span></div>
+          <div class="shortcut-item"><kbd>Gas / Brake</kbd><span>Hold pedals to accelerate / stop</span></div>
+          <div class="shortcut-item"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑↓←→</kbd><span>Keyboard Drive &amp; Steer</span></div>
           <div class="shortcut-item"><kbd>Space</kbd><span>Brake</span></div>
           <div class="shortcut-item"><kbd>G</kbd><span>Open / Close Barrier Gate</span></div>
           <div class="shortcut-item"><kbd>P</kbd><span>Start / Stop Auto-Park</span></div>
-          <div class="shortcut-item"><kbd>C</kbd><span>Switch Camera Mode</span></div>
-          <div class="shortcut-item"><kbd>L</kbd><span>Toggle Headlights</span></div>
-          <div class="shortcut-item"><kbd>N</kbd><span>Day / Night Mode</span></div>
-          <div class="shortcut-item"><kbd>Drag / Scroll</kbd><span>Orbit camera &amp; Zoom</span></div>
+          <div class="shortcut-item"><kbd>C</kbd> / <kbd>Z</kbd><span>Camera mode / Cycle zoom</span></div>
+          <div class="shortcut-item"><kbd>L</kbd> / <kbd>N</kbd><span>Headlights / Night Mode</span></div>
           <div class="shortcut-item"><kbd>R</kbd> / <kbd>Shift+R</kbd><span>Reset camera / Reset car</span></div>
           <div class="shortcut-item"><kbd>H</kbd> / <kbd>F</kbd><span>Hide UI / Fullscreen</span></div>
         </div>
@@ -264,7 +324,9 @@
     </div>
   </div>
 
+  <!-- مجسم السيدان الواقعية المضمّن (Base64) لتعمل الصفحة مباشرة عبر file:// بدون أي سيرفر أو Python -->
+  <script src="models/realistic-sedan.js"></script>
   <!-- ملف الجافاسكريبت الرئيسي للمحاكاة والرسم بـ WebGL -->
-  <script src="script.js?v=1"></script>
+  <script src="script.js?v=3"></script>
 </body>
 </html>
